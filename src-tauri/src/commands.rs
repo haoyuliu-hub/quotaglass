@@ -1,7 +1,6 @@
 use crate::discovery::{self, DiscoveryReport};
 use crate::models::{
-    now_unix, AccountConfig, AccountKind, AgyMode, AppSettings, DashboardState, DockEdge,
-    QuotaStatus,
+    now_unix, AccountConfig, AccountKind, AppSettings, DashboardState, DockEdge, QuotaStatus,
 };
 use crate::poller;
 use crate::providers::{gemini_web_bridge, google_agy_cli, google_cloudcode};
@@ -157,15 +156,16 @@ pub async fn refresh_now(app: AppHandle) -> DashboardState {
 pub async fn refresh_account(app: AppHandle, account_id: String) -> Result<DashboardState, String> {
     let state = app.state::<AppState>();
     let settings = state.settings.lock().unwrap().clone();
-    let acc = state
-        .db
-        .list_accounts()
-        .map_err(|e| e.to_string())?
+    let all_accounts = state.db.list_accounts().map_err(|e| e.to_string())?;
+    let primary_agy_id = poller::find_primary_agy_google_id(&all_accounts);
+    let acc = all_accounts
         .into_iter()
         .find(|a| a.id == account_id)
         .ok_or_else(|| "找不到该账号".to_string())?;
+    let allow_local_agy = primary_agy_id.as_deref() == Some(acc.id.as_str());
     let client = crate::providers::build_http_client();
-    let updated = poller::fetch_single_account(&client, &state.db, &settings, &acc).await;
+    let updated =
+        poller::fetch_single_account(&client, &state.db, &settings, &acc, allow_local_agy).await;
     {
         let mut guard = state.accounts.lock().unwrap();
         if let Some(slot) = guard.iter_mut().find(|a| a.config.id == account_id) {
@@ -446,7 +446,7 @@ pub async fn scan_local_accounts(app: AppHandle) -> Result<DiscoveryReport, Stri
             report.newly_connected.push(discovery::DiscoveredItem {
                 account_id: "google-1".into(),
                 kind: AccountKind::Google,
-                label: "Gemini Pro #1".into(),
+                label: "Gemini 1".into(),
                 source: "官方 agy CLI（已登录）".into(),
                 status: "imported".into(),
             });
@@ -466,73 +466,16 @@ pub async fn scan_local_accounts(app: AppHandle) -> Result<DiscoveryReport, Stri
 
 #[tauri::command]
 pub async fn launch_agy_login(app: AppHandle, account_id: String) -> Result<String, String> {
+    // v0.5.0: never spawn a confusing black CLI TUI. Silently refresh the primary account
+    // if local agy is already signed in; otherwise instruct the user to use browser OAuth / Web Bridge.
     let state = app.state::<AppState>();
-    let settings = state.settings.lock().unwrap().clone();
-    let Some(bin) = google_agy_cli::locate_agy_binary(settings.agy_path.as_deref()) else {
-        return Err("未检测到本机 agy.exe，请在「外观 → 本地工具」指定路径或改用 Google OAuth JSON 导入".into());
-    };
-
-    let mut acc = state
-        .db
-        .list_accounts()
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .find(|a| a.id == account_id)
-        .ok_or_else(|| "找不到该账号".to_string())?;
-
-    acc.agy_mode = AgyMode::LocalCli;
-    if acc.sort_order > 1 && acc.agy_profile_dir.as_deref().unwrap_or("").trim().is_empty() {
-        let dir = dirs::data_local_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join("AIQuotaIsland")
-            .join("agy_profiles")
-            .join(&acc.id);
-        let _ = std::fs::create_dir_all(&dir);
-        acc.agy_profile_dir = Some(dir.to_string_lossy().into_owned());
+    let all_accounts = state.db.list_accounts().map_err(|e| e.to_string())?;
+    let primary_agy_id = poller::find_primary_agy_google_id(&all_accounts);
+    if primary_agy_id.as_deref() != Some(account_id.as_str()) {
+        return Err("本机 Antigravity CLI 仅绑定一个主账号。请使用下方「Gemini 网页端额度」或配置独立 Google OAuth 客户端。".into());
     }
-    state.db.upsert_account(&acc).map_err(|e| e.to_string())?;
-    let profile_dir = acc.agy_profile_dir.clone();
-
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // Launch interactive `agy` in a visible console window so the user completes official Google OAuth in their browser.
-        let mut cmd = std::process::Command::new("cmd");
-        if let Some(dir) = profile_dir.as_deref().filter(|s| !s.trim().is_empty()) {
-            let _ = std::fs::create_dir_all(dir);
-            cmd.env("USERPROFILE", dir).env("HOME", dir);
-        }
-        let bin_str = bin.to_string_lossy().into_owned();
-        cmd.args(["/C", "start", "QuotaGlass — Google Antigravity 登录", &bin_str]);
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW for wrapper cmd; `start` spawns visible console
-        cmd.spawn().map_err(|e| format!("无法启动 agy 登录窗口: {e}"))?;
-    }
-    #[cfg(not(windows))]
-    {
-        return Err("一键 agy 窗口登录目前仅支持 Windows".into());
-    }
-
-    // Background watcher polls every 5s up to 180s and auto-refreshes once sign-in finishes.
-    let app_c = app.clone();
-    let acc_id_c = account_id.clone();
-    let agy_path_c = settings.agy_path.clone();
-    tauri::async_runtime::spawn(async move {
-        for _ in 0..36 {
-            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-            let sq = google_agy_cli::fetch_via_agy_cli(
-                agy_path_c.as_deref(),
-                profile_dir.as_deref(),
-            )
-            .await;
-            if sq.status == QuotaStatus::Live {
-                let _ = refresh_account(app_c.clone(), acc_id_c.clone()).await;
-                break;
-            }
-        }
-    });
-
-    emit_dashboard(&app);
-    Ok("已启动官方 agy 登录窗口，请在弹出的终端/浏览器中完成 Google 登录，成功后将自动同步额度".into())
+    let _ = refresh_account(app, account_id).await?;
+    Ok("已静默检查并同步本机 Antigravity 登录状态".into())
 }
 
 #[tauri::command]

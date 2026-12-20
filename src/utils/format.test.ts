@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type AccountKind, type AccountState, PROVIDER_META } from '../types';
+import { type AccountKind, type AccountState, PROVIDER_META, nextNaturalAccountLabel } from '../types';
 import {
   accountMetricLabel,
   filterAccounts,
@@ -47,6 +47,8 @@ describe('format and multi-account helpers', () => {
   it('formats countdowns, percentages, and relative timestamps', () => {
     expect(formatCountdown(1000 + 2 * 86_400 + 5 * 3_600, 1000)).toBe('2天 5小时');
     expect(formatCountdown(1000 + 12 * 60 + 9, 1000)).toBe('12分 09秒');
+    expect(formatCountdown(0, 1000)).toBe('');
+    expect(formatCountdown(1000, 1000)).toBe('即将重置');
     expect(formatPercent(86.4)).toBe('86%');
     expect(formatRelativeTime(1000, 1180)).toBe('3 分钟前');
     expect(provenanceLabel('official_api', 'cached')).toBe('缓存 · 官方接口');
@@ -97,5 +99,23 @@ describe('format and multi-account helpers', () => {
     ];
     expect(filterAccounts(list, 'cursor', '')).toHaveLength(1);
     expect(filterAccounts(list, 'one_api', 'gateway')).toHaveLength(1);
+  });
+
+  it('assigns uniform Arabic-numeral natural labels and fills deleted gaps', () => {
+    const accounts = [
+      mockAccount('g1', 'google', 'Gemini 1', 80),
+      mockAccount('g2', 'google', 'Gemini 2', 60),
+      mockAccount('g3', 'google', 'Gemini 3', 40),
+      mockAccount('o1', 'open_ai', 'ChatGPT 1', 86),
+    ];
+    expect(nextNaturalAccountLabel('google', accounts)).toBe('Gemini 4');
+    expect(nextNaturalAccountLabel('open_ai', accounts)).toBe('ChatGPT 2');
+    expect(nextNaturalAccountLabel('deep_seek', accounts)).toBe('DeepSeek 1');
+    const withGap = accounts.filter((a) => a.config.id !== 'g2');
+    expect(nextNaturalAccountLabel('google', withGap)).toBe('Gemini 2');
+    const nine = Array.from({ length: 9 }, (_, i) =>
+      mockAccount(`g${i + 1}`, 'google', `Gemini ${i + 1}`, 50),
+    );
+    expect(nextNaturalAccountLabel('google', nine)).toBe('Gemini 10');
   });
 });

@@ -2,6 +2,18 @@
 
 All notable changes to **QuotaGlass** are documented in this file.
 
+## [0.5.0] - 2026-12-20
+
+### Fixed
+- **Strict single-owner isolation for global `agy` CLI**: secondary Google accounts (`Google 备用账号`, `Google 工作账号`, etc.) no longer mirror the primary account's `agy usage --json` quota; DB migration clears stale v0.4 `agy_profiles` directories & duplicate cached snapshots.
+- **Eliminated confusing black CLI TUI**: removed interactive `agy` terminal window launching; primary `agy` login syncs silently in the background.
+- **Real Google email display**: reads non-secret UI display email from `%APPDATA%\Antigravity\app_storage.json` (`agy.onboarding.lastLoginUsername`), fetches `/oauth2/v2/userinfo` when OAuth `id_token` omits email, and captures visible avatar `aria-label` emails per `/u/N` slot in Browser Bridge.
+- **UI polish**: fixed `"即将重置重置"` duplicate suffix, localized `agy` bucket labels (`Gemini 周度额度`, `Gemini 5小时额度`, `Claude / GPT 周度额度`, `Claude / GPT 5小时额度`), and condensed `unavailable` secondary services on live account cards to a clean single-line `未开启` label.
+
+### Changed
+- Adopted **uniform Arabic-numeral natural naming** (`ChatGPT 1`, `Gemini 1`, `Gemini 2`, `Gemini 3`, `Claude 1`, ...) across all 19 AI providers (defaults, auto-discovery, DB migration, and gap-filling UI creation) with an inline **「备注名称」** rename input inside every account drawer.
+- Fixed Settings account status dot color so `0%` renders red (`--quota-crit`) and low quotas render amber (`--quota-warn`).
+
 ## [0.4.0] - 2026-12-20
 
 ### Added

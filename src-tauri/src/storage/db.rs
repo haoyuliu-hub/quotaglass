@@ -125,6 +125,32 @@ impl Database {
                 conn.execute(sql, [])?;
             }
         }
+
+        // v0.5 cleanup: uniform Arabic-numeral natural naming + clear non-isolated v0.4 agy_profiles cache.
+        conn.execute_batch(
+            "
+            UPDATE accounts SET label = 'ChatGPT 1' WHERE id = 'openai-1' AND label = 'ChatGPT Plus';
+            UPDATE accounts SET label = 'Gemini 1' WHERE id = 'google-1' AND label IN ('Gemini Pro #1', 'Google 主账号');
+            UPDATE accounts SET label = 'Gemini 2' WHERE id = 'google-2' AND label IN ('Gemini Pro #2', 'Google 备用账号');
+            UPDATE accounts SET label = 'Gemini 3' WHERE id = 'google-3' AND label IN ('Gemini Pro #3', 'Google 工作账号');
+
+            DELETE FROM quota_snapshots
+             WHERE service_id = 'antigravity'
+               AND account_id IN (SELECT id FROM accounts WHERE agy_profile_dir LIKE '%agy_profiles%');
+
+            UPDATE accounts
+               SET agy_profile_dir = NULL, agy_mode = 'auto'
+             WHERE agy_profile_dir LIKE '%agy_profiles%';
+
+            -- Also clear stale duplicate antigravity snapshots from secondary Google accounts.
+            DELETE FROM quota_snapshots
+             WHERE service_id = 'antigravity'
+               AND account_id IN ('google-2', 'google-3')
+               AND account_id NOT IN (
+                   SELECT id FROM accounts WHERE kind = 'google' ORDER BY sort_order ASC, id ASC LIMIT 1
+               );
+            ",
+        )?;
         Ok(())
     }
 

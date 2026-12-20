@@ -62,12 +62,30 @@ fn has_secret_for_account(acc: &AccountConfig) -> bool {
     }
 }
 
+/// Computes the smallest unused positive integer suffix for `{base} N` naming across any AI count.
+pub fn next_natural_label(kind: AccountKind, accounts: &[AccountConfig]) -> String {
+    let base = kind.natural_base_name();
+    let prefix = format!("{base} ");
+    let used: std::collections::BTreeSet<usize> = accounts
+        .iter()
+        .filter(|a| a.kind == kind)
+        .filter_map(|a| a.label.strip_prefix(&prefix))
+        .filter_map(|rest| rest.trim().parse::<usize>().ok())
+        .filter(|n| *n >= 1)
+        .collect();
+    let mut n = 1usize;
+    while used.contains(&n) {
+        n += 1;
+    }
+    format!("{base} {n}")
+}
+
 fn find_or_create_account(
     db: &Database,
     accounts: &mut Vec<AccountConfig>,
     kind: AccountKind,
     preferred_id: &str,
-    default_label: &str,
+    _default_label: &str,
     region: Option<&str>,
 ) -> Option<AccountConfig> {
     if let Some(existing) = accounts
@@ -83,10 +101,11 @@ fn find_or_create_account(
     } else {
         preferred_id.to_string()
     };
+    let label = next_natural_label(kind, accounts);
     let acc = AccountConfig {
         id,
         kind,
-        label: default_label.to_string(),
+        label,
         email: None,
         plan_label: None,
         enabled: true,
@@ -465,5 +484,15 @@ mod tests {
             parse_gh_hosts_yml(yml).as_deref(),
             Some("gho_sampletoken456")
         );
+    }
+
+    #[test]
+    fn generates_uniform_arabic_numeral_natural_labels_and_fills_gaps() {
+        let mut accounts = AccountConfig::default_accounts();
+        assert_eq!(next_natural_label(AccountKind::Google, &accounts), "Gemini 4");
+        assert_eq!(next_natural_label(AccountKind::OpenAi, &accounts), "ChatGPT 2");
+        assert_eq!(next_natural_label(AccountKind::Claude, &accounts), "Claude 1");
+        accounts.retain(|a| a.label != "Gemini 2");
+        assert_eq!(next_natural_label(AccountKind::Google, &accounts), "Gemini 2");
     }
 }

@@ -39,6 +39,43 @@ pub fn locate_agy_binary(configured: Option<&str>) -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.exists())
 }
 
+pub fn discover_agy_display_email() -> Option<String> {
+    let app_storage = dirs::config_dir()?
+        .join("Antigravity")
+        .join("app_storage.json");
+    let raw = std::fs::read_to_string(app_storage).ok()?;
+    let val: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    val.get("agy.onboarding.lastLoginUsername")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| s.contains('@') && !s.is_empty())
+        .map(ToString::to_string)
+}
+
+fn short_group_name(raw: &str) -> String {
+    let low = raw.trim().to_ascii_lowercase();
+    if low.contains("claude") || low.contains("gpt") {
+        "Claude / GPT".into()
+    } else if low.contains("gemini") {
+        "Gemini".into()
+    } else {
+        raw.trim().to_string()
+    }
+}
+
+fn short_bucket_label(bid: &str, bname: &str, window_hint: Option<&str>) -> String {
+    let hint = window_hint.unwrap_or("").to_ascii_lowercase();
+    let low_id = bid.to_ascii_lowercase();
+    let low_name = bname.to_ascii_lowercase();
+    if hint == "weekly" || low_id.contains("week") || low_id.contains("7d") || low_name.contains("week") {
+        "周度额度".into()
+    } else if hint == "5h" || low_id.contains("5h") || low_name.contains("five hour") || low_name.contains("5-hour") {
+        "5小时额度".into()
+    } else {
+        bname.trim().to_string()
+    }
+}
+
 pub fn parse_agy_usage_json(raw: &str, now: i64) -> Result<ServiceQuota, String> {
     let val: serde_json::Value =
         serde_json::from_str(raw).map_err(|e| format!("解析 agy usage JSON 失败: {e}"))?;
@@ -55,12 +92,13 @@ pub fn parse_agy_usage_json(raw: &str, now: i64) -> Result<ServiceQuota, String>
     let mut models = Vec::new();
 
     for group in groups {
-        let gname = group
+        let raw_gname = group
             .get("displayName")
             .or_else(|| group.get("display_name"))
             .or_else(|| group.get("name"))
             .and_then(|v| v.as_str())
             .unwrap_or("Quota");
+        let gname = short_group_name(raw_gname);
         let Some(buckets) = group.get("buckets").and_then(|b| b.as_array()) else {
             continue;
         };
@@ -71,12 +109,14 @@ pub fn parse_agy_usage_json(raw: &str, now: i64) -> Result<ServiceQuota, String>
                 .or_else(|| bucket.get("bucket_id"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("bucket");
-            let bname = bucket
+            let raw_bname = bucket
                 .get("displayName")
                 .or_else(|| bucket.get("display_name"))
                 .or_else(|| bucket.get("name"))
                 .and_then(|v| v.as_str())
                 .unwrap_or(bid);
+            let window_hint = bucket.get("window").and_then(|v| v.as_str());
+            let bname = short_bucket_label(bid, raw_bname, window_hint);
             let frac = bucket
                 .get("remaining_fraction")
                 .or_else(|| bucket.get("remainingFraction"))
@@ -90,17 +130,20 @@ pub fn parse_agy_usage_json(raw: &str, now: i64) -> Result<ServiceQuota, String>
                 .get("reset_time")
                 .or_else(|| bucket.get("resetTime"))
                 .and_then(|v| v.as_str())
-                .and_then(parse_rfc3339_to_unix);
-            let window_secs = if bid.contains("5h") {
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .and_then(parse_rfc3339_to_unix)
+                .filter(|ts| *ts > 0);
+            let window_secs = if window_hint == Some("5h") || bid.contains("5h") {
                 Some(18_000)
-            } else if bid.contains("week") || bid.contains("7d") {
+            } else if window_hint == Some("weekly") || bid.contains("week") || bid.contains("7d") {
                 Some(604_800)
             } else {
                 None
             };
             windows.push(QuotaWindow {
                 id: format!("agy_{bid}"),
-                label: format!("{gname} · {bname}"),
+                label: format!("{gname} {bname}"),
                 remaining_percent: rem,
                 used_percent: ((100.0 - rem) * 10.0).round() / 10.0,
                 window_seconds: window_secs,
@@ -109,7 +152,7 @@ pub fn parse_agy_usage_json(raw: &str, now: i64) -> Result<ServiceQuota, String>
             });
             models.push(ModelQuota {
                 model_id: bid.to_string(),
-                display_name: bname.to_string(),
+                display_name: format!("{gname} {bname}"),
                 family: gname.to_ascii_lowercase(),
                 remaining_percent: rem,
                 resets_at: reset,
@@ -244,6 +287,8 @@ mod tests {
         let sq = parse_agy_usage_json(raw, 1000).unwrap();
         assert_eq!(sq.provenance, QuotaProvenance::LocalCli);
         assert_eq!(sq.windows.len(), 2);
+        assert_eq!(sq.windows[0].label, "Gemini 5小时额度");
+        assert_eq!(sq.windows[1].label, "Gemini 周度额度");
         assert!((sq.windows[0].remaining_percent - 85.0).abs() < 0.1);
         assert_eq!(sq.windows[0].window_seconds, Some(18_000));
         assert_eq!(sq.windows[1].window_seconds, Some(604_800));

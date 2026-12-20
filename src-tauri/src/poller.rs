@@ -21,17 +21,33 @@ fn extract_balance_display(services: &[ServiceQuota]) -> Option<String> {
     })
 }
 
+/// Returns the single Google account allowed to read the global `agy.exe` session
+/// so secondary Google accounts never mirror Account 1's quota.
+pub fn find_primary_agy_google_id(accounts: &[AccountConfig]) -> Option<String> {
+    let mut googles: Vec<&AccountConfig> = accounts
+        .iter()
+        .filter(|a| a.enabled && a.kind == AccountKind::Google)
+        .collect();
+    googles.sort_by_key(|a| (a.sort_order, a.id.as_str()));
+    googles
+        .iter()
+        .find(|a| a.agy_mode == AgyMode::LocalCli)
+        .or_else(|| googles.iter().find(|a| a.agy_mode == AgyMode::Auto))
+        .map(|a| a.id.clone())
+}
+
 pub async fn fetch_single_account(
     client: &reqwest::Client,
     db: &Database,
     settings: &AppSettings,
     account: &AccountConfig,
+    allow_local_agy: bool,
 ) -> AccountState {
     let cached_services = db.load_snapshots_for_account(&account.id).unwrap_or_default();
 
     let (mut services, discovered_plan, discovered_email, connected, err_msg) = match account.kind {
         AccountKind::OpenAi => openai_codex::fetch_openai_account(client, account).await,
-        AccountKind::Google => fetch_google_account(client, settings, account).await,
+        AccountKind::Google => fetch_google_account(client, settings, account, allow_local_agy).await,
         AccountKind::Claude => claude::fetch_claude_account(client, account).await,
         AccountKind::Grok => grok::fetch_grok_account(client, account).await,
         AccountKind::Copilot => copilot::fetch_copilot_account(client, account).await,
@@ -125,17 +141,23 @@ async fn fetch_google_account(
     client: &reqwest::Client,
     settings: &AppSettings,
     account: &AccountConfig,
+    allow_local_agy: bool,
 ) -> (Vec<ServiceQuota>, Option<String>, Option<String>, bool, Option<String>) {
     let now = now_unix();
     let has_oauth = secrets::has_google_secret(&account.id);
 
-    let (mut antigravity, gemini_cli, email, tier_label) = match account.agy_mode {
+    let (mut antigravity, gemini_cli, mut email, tier_label) = match account.agy_mode {
         AgyMode::LocalCli => {
-            let agy = google_agy_cli::fetch_via_agy_cli(
-                settings.agy_path.as_deref(),
-                account.agy_profile_dir.as_deref(),
-            )
-            .await;
+            let agy = if allow_local_agy {
+                google_agy_cli::fetch_via_agy_cli(settings.agy_path.as_deref(), None).await
+            } else {
+                ServiceQuota::auth_required(
+                    "antigravity",
+                    "Antigravity",
+                    "本机 agy 仅绑定主账号；请使用独立 Google OAuth 或下方 Gemini 网页端槽位",
+                    now,
+                )
+            };
             let cli = if account.enable_legacy_gemini_cli && has_oauth {
                 let (_, c, _, _) = google_cloudcode::fetch_google_cloudcode_services(
                     client,
@@ -152,7 +174,12 @@ async fn fetch_google_account(
                     now,
                 )
             };
-            (agy, cli, account.email.clone(), None)
+            let agy_email = if allow_local_agy && agy.status == QuotaStatus::Live {
+                google_agy_cli::discover_agy_display_email()
+            } else {
+                None
+            };
+            (agy, cli, agy_email.or_else(|| account.email.clone()), None)
         }
         AgyMode::OAuthCloudCode => {
             google_cloudcode::fetch_google_cloudcode_services(
@@ -163,7 +190,7 @@ async fn fetch_google_account(
             .await
         }
         AgyMode::Auto => {
-            let (mut agy, cli, email, tier) = if has_oauth {
+            let (mut agy, cli, mut email, tier) = if has_oauth {
                 google_cloudcode::fetch_google_cloudcode_services(
                     client,
                     &account.id,
@@ -174,8 +201,12 @@ async fn fetch_google_account(
                 (
                     ServiceQuota::auth_required(
                         "antigravity",
-                        "Antigravity（IDE & agy CLI 共享开发池）",
-                        "未授权：请在设置中授权 Google OAuth 或切换本地 agy CLI",
+                        "Antigravity",
+                        if allow_local_agy {
+                            "未授权：请在设置中完成登录或导入 OAuth JSON"
+                        } else {
+                            "本机 agy 仅绑定主账号；请通过下方网页桥接或独立 OAuth 连接"
+                        },
                         now,
                     ),
                     ServiceQuota::auth_required(
@@ -188,14 +219,14 @@ async fn fetch_google_account(
                     None,
                 )
             };
-            if agy.status != QuotaStatus::Live && (account.agy_profile_dir.is_some() || account.sort_order == 1) {
-                let cli_agy = google_agy_cli::fetch_via_agy_cli(
-                    settings.agy_path.as_deref(),
-                    account.agy_profile_dir.as_deref(),
-                )
-                .await;
+            if agy.status != QuotaStatus::Live && allow_local_agy {
+                let cli_agy =
+                    google_agy_cli::fetch_via_agy_cli(settings.agy_path.as_deref(), None).await;
                 if cli_agy.status == QuotaStatus::Live {
                     agy = cli_agy;
+                    if email.is_none() {
+                        email = google_agy_cli::discover_agy_display_email();
+                    }
                 }
             }
             (agy, cli, email, tier)
@@ -203,7 +234,7 @@ async fn fetch_google_account(
     };
 
     antigravity.service_id = "antigravity".into();
-    antigravity.display_name = "Antigravity（IDE & agy CLI 共享开发池）".into();
+    antigravity.display_name = "Antigravity".into();
     if antigravity.shared_note.is_none() {
         antigravity.shared_note = Some(
             "Antigravity IDE 与 agy CLI 共享同一开发池（独立于 Gemini App 网页/移动端）。".into(),
@@ -212,8 +243,11 @@ async fn fetch_google_account(
 
     // Independent consumer Gemini App / Web pool via per-slot Browser Bridge (/u/0, /u/1, /u/2, ...).
     let slot = account.google_browser_slot.unwrap_or(0);
-    let mut gemini_web = gemini_web_bridge::read_gemini_web_slot(slot);
-    gemini_web.display_name = "Gemini App / 网页端（独立消费端额度）".into();
+    let (mut gemini_web, web_email) = gemini_web_bridge::read_gemini_web_slot_with_email(slot);
+    gemini_web.display_name = "Gemini App / 网页端".into();
+    if email.is_none() {
+        email = web_email;
+    }
 
     let mut services = vec![antigravity, gemini_web];
     if account.enable_legacy_gemini_cli {
@@ -236,18 +270,20 @@ async fn fetch_google_account(
 pub async fn fetch_all_accounts(db: &Database, settings: &AppSettings) -> Vec<AccountState> {
     let client = build_http_client();
     let accounts = db.list_accounts().unwrap_or_default();
+    let primary_agy_id = find_primary_agy_google_id(&accounts);
     let mut handles = Vec::new();
     for (idx, acc) in accounts.into_iter().filter(|a| a.enabled).enumerate() {
         let client_c = client.clone();
         let db_c = db.clone();
         let settings_c = settings.clone();
+        let allow_local_agy = primary_agy_id.as_deref() == Some(acc.id.as_str());
         handles.push(tokio::spawn(async move {
             // Mild staggered jitter capped at 2.4s so even 20+ accounts stay polite without lagging.
             let jitter_ms = ((idx as u64) * 140).min(2400);
             if jitter_ms > 0 {
                 tokio::time::sleep(Duration::from_millis(jitter_ms)).await;
             }
-            fetch_single_account(&client_c, &db_c, &settings_c, &acc).await
+            fetch_single_account(&client_c, &db_c, &settings_c, &acc, allow_local_agy).await
         }));
     }
 

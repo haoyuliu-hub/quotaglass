@@ -34,6 +34,8 @@ pub struct BridgeGeminiPayload {
     pub ratio7d: f64,
     #[serde(default)]
     pub reset_time7d: Option<i64>,
+    #[serde(default)]
+    pub email: Option<String>,
 }
 
 pub fn bridge_data_dir() -> PathBuf {
@@ -47,40 +49,57 @@ pub fn slot_cache_path(slot: u8) -> PathBuf {
     bridge_data_dir().join(format!("gemini_u{slot}.json"))
 }
 
-pub fn read_gemini_web_slot(slot: u8) -> ServiceQuota {
+pub fn read_gemini_web_slot_with_email(slot: u8) -> (ServiceQuota, Option<String>) {
     let now = now_unix();
     let path = slot_cache_path(slot);
     if !path.exists() {
-        return ServiceQuota::unavailable(
-            "gemini_web",
-            "Gemini 网页端",
-            format!(
-                "暂不可获取：Google 未公开网页端额度接口；请在设置中启用 Browser Bridge 并打开 gemini.google.com/u/{slot}"
+        return (
+            ServiceQuota::unavailable(
+                "gemini_web",
+                "Gemini 网页端",
+                format!(
+                    "暂不可获取：Google 未公开网页端额度接口；请在设置中启用 Browser Bridge 并打开 gemini.google.com/u/{slot}"
+                ),
+                now,
             ),
-            now,
+            None,
         );
     }
 
     let raw = match std::fs::read_to_string(&path) {
         Ok(r) => r,
         Err(e) => {
-            return ServiceQuota::error(
-                "gemini_web",
-                "Gemini 网页端",
-                format!("读取 Browser Bridge 缓存失败: {e}"),
-                now,
+            return (
+                ServiceQuota::error(
+                    "gemini_web",
+                    "Gemini 网页端",
+                    format!("读取 Browser Bridge 缓存失败: {e}"),
+                    now,
+                ),
+                None,
             );
         }
     };
 
-    parse_bridge_cache(&raw, slot, now).unwrap_or_else(|| {
+    let email = serde_json::from_str::<BridgeSnapshotFile>(&raw)
+        .ok()
+        .and_then(|s| s.payload.email)
+        .map(|s| s.trim().to_string())
+        .filter(|s| s.contains('@') && !s.is_empty());
+
+    let sq = parse_bridge_cache(&raw, slot, now).unwrap_or_else(|| {
         ServiceQuota::unavailable(
             "gemini_web",
             "Gemini 网页端",
             format!("暂不可获取：/u/{slot} 的 Browser Bridge 缓存已过期或格式无效"),
             now,
         )
-    })
+    });
+    (sq, email)
+}
+
+pub fn read_gemini_web_slot(slot: u8) -> ServiceQuota {
+    read_gemini_web_slot_with_email(slot).0
 }
 
 pub fn parse_bridge_cache(raw: &str, expected_slot: u8, now: i64) -> Option<ServiceQuota> {

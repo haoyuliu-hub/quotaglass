@@ -580,6 +580,9 @@ function ActiveAccountSection({
             service={svc}
             nowUnix={nowUnix}
             showDivider={idx > 0}
+            hasOtherLive={account.services.some(
+              (other) => other.service_id !== svc.service_id && other.status === 'live',
+            )}
             modelsOpen={Boolean(expandedModels[`${account.config.id}:${svc.service_id}`])}
             onToggleModels={() => onToggleModel(`${account.config.id}:${svc.service_id}`)}
           />
@@ -700,17 +703,20 @@ function ServiceSection({
   service,
   nowUnix,
   showDivider,
+  hasOtherLive,
   modelsOpen,
   onToggleModels,
 }: {
   service: ServiceQuota;
   nowUnix: number;
   showDivider: boolean;
+  hasOtherLive: boolean;
   modelsOpen: boolean;
   onToggleModels: () => void;
 }) {
   const lowest = serviceLowestRemaining(service);
   const tone = quotaTone(lowest, service.status);
+  const compactUnavailable = hasOtherLive && service.status === 'unavailable';
   const statusColor =
     service.status === 'live'
       ? service.credits?.balance_display && lowest == null
@@ -748,6 +754,7 @@ function ServiceSection({
         </span>
         {/* Similarity law: static provenance text is borderless (not pill-shaped like a button) */}
         <span
+          title={compactUnavailable ? (service.status_reason ?? undefined) : undefined}
           style={{
             fontSize: 10.5,
             fontWeight: 520,
@@ -756,7 +763,7 @@ function ServiceSection({
             flexShrink: 0,
           }}
         >
-          {provenanceLabel(service.provenance, service.status)}
+          {compactUnavailable ? '未开启' : provenanceLabel(service.provenance, service.status)}
         </span>
       </div>
 
@@ -780,7 +787,7 @@ function ServiceSection({
         </div>
       )}
 
-      {service.status_reason && service.status !== 'live' && (
+      {service.status_reason && service.status !== 'live' && !compactUnavailable && (
         <div style={{ fontSize: 10.5, color: 'var(--text-tertiary)', lineHeight: 1.4 }}>
           {service.status_reason}
         </div>
@@ -864,13 +871,13 @@ function WindowBar({
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11.5, gap: 6 }}>
         <span style={{ color: 'var(--text-primary)', fontWeight: 520 }}>{w.label}</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          {countdown && (
+          {countdown && !(w.remaining_percent >= 99.9 && countdown === '即将重置') && (
             <span
               className="tabular-nums"
               title={resetClock ? `重置时间 ${resetClock}` : undefined}
-              style={{ fontSize: 10.5, color: 'var(--text-tertiary)' }}
+              style={{ fontSize: 10.5, color: 'var(--text-tertiary)', whiteSpace: 'nowrap', flexShrink: 0 }}
             >
-              {countdown}重置
+              {countdown === '即将重置' ? '即将重置' : `${countdown}后重置`}
             </span>
           )}
           <span className={`tabular-nums tone-${tone}`} style={{ fontWeight: 660, minWidth: 34, textAlign: 'right' }}>

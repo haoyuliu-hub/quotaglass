@@ -70,6 +70,15 @@ fn discover_from_installed_gemini_cli() -> Option<GoogleOAuthClientConfig> {
                 .join("node_modules/@google/gemini-cli-core/dist/src/code_assist/oauth2.js"),
         );
     }
+    if let Some(local) = dirs::data_local_dir() {
+        for sub in [
+            "npm/node_modules/@google/gemini-cli-core/dist/src/code_assist/oauth2.js",
+            "npm/node_modules/@google/gemini-cli/node_modules/@google/gemini-cli-core/dist/src/code_assist/oauth2.js",
+            "pnpm/global/5/node_modules/@google/gemini-cli-core/dist/src/code_assist/oauth2.js",
+        ] {
+            candidates.push(local.join(sub));
+        }
+    }
     for path in candidates {
         if let Ok(content) = std::fs::read_to_string(&path) {
             if let Some(cfg) = extract_oauth_client_from_js(&content) {
@@ -745,8 +754,8 @@ pub async fn run_google_oauth_pkce_login(
         }
     }
 
-    let html_ok = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n<html><body style='font-family:Segoe UI,sans-serif;background:#111318;color:#f5f5f7;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'><div><h2>AI Quota Island 授权成功</h2><p>可以关闭此浏览器标签页并返回应用。</p></div></body></html>";
-    let html_err = "HTTP/1.1 400 Bad Request\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n<html><body style='font-family:Segoe UI,sans-serif;background:#111318;color:#f5f5f7;padding:40px'><h2>授权失败或被取消</h2><p>请返回 AI Quota Island 重试。</p></body></html>";
+    let html_ok = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n<html><body style='font-family:Segoe UI,sans-serif;background:#111318;color:#f5f5f7;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'><div><h2>QuotaGlass 授权成功</h2><p>可以关闭此浏览器标签页并返回应用。</p></div></body></html>";
+    let html_err = "HTTP/1.1 400 Bad Request\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n<html><body style='font-family:Segoe UI,sans-serif;background:#111318;color:#f5f5f7;padding:40px'><h2>授权失败或被取消</h2><p>请返回 QuotaGlass 重试。</p></body></html>";
 
     if oauth_err.is_some() || returned_state.as_deref() != Some(&state) || code.is_none() {
         let _ = socket.write_all(html_err.as_bytes()).await;
@@ -801,12 +810,35 @@ pub async fn run_google_oauth_pkce_login(
         .map(secrets::decode_jwt_claims)
         .unwrap_or_default();
 
+    let mut email = claims.email;
+    if email.is_none() {
+        if let Some(tok) = access_token.as_deref() {
+            if let Ok(ui_resp) = client
+                .get("https://www.googleapis.com/oauth2/v2/userinfo")
+                .bearer_auth(tok)
+                .send()
+                .await
+            {
+                if ui_resp.status().is_success() {
+                    if let Ok(info) = ui_resp.json::<serde_json::Value>().await {
+                        email = info
+                            .get("email")
+                            .and_then(|v| v.as_str())
+                            .map(str::trim)
+                            .filter(|s| s.contains('@'))
+                            .map(ToString::to_string);
+                    }
+                }
+            }
+        }
+    }
+
     let secret = GoogleOAuthSecret {
         access_token,
         refresh_token,
         id_token,
         expiry_unix: Some(now_unix() + expires_in),
-        email: claims.email,
+        email,
         hosted_domain: claims.hosted_domain,
     };
     secrets::save_google_secret(account_id, &secret)?;

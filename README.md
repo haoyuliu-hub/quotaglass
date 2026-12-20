@@ -120,7 +120,7 @@ Real measurements collected over a 60-second idle window (**v0.1.0 baseline**, c
 ## Quick Start
 
 ### Install (Windows 10 / 11 x64)
-Download `QuotaGlass_0.4.0_x64-setup.exe` (NSIS, per-user, no admin required) or `QuotaGlass_0.4.0_x64_en-US.msi` from [Releases](https://github.com/haoyuliu-hub/quotaglass/releases).
+Download `QuotaGlass_0.5.0_x64-setup.exe` (NSIS, per-user, no admin required) or `QuotaGlass_0.5.0_x64_en-US.msi` from [Releases](https://github.com/haoyuliu-hub/quotaglass/releases).
 
 On first launch, QuotaGlass **read-only imports** your local `~/.codex/auth.json` (if present) straight into Windows Credential Manager without modifying the source file. Add any additional OpenAI, Google, Claude, Grok, Copilot, DeepSeek, OpenRouter, Moonshot, or Custom accounts inside **Settings → 账号管理**.
 

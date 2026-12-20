@@ -19,14 +19,28 @@
   let pollStarted = false;
   let failedToken = null;
 
+  function detectDisplayEmail() {
+    try {
+      const el = document.querySelector(
+        'a[href*="accounts.google.com"][aria-label*="@"], button[aria-label*="@"]',
+      );
+      const label = el?.getAttribute('aria-label') || '';
+      const match = label.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
+      return match ? match[0] : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   function pushQuota(data, observedAtMs) {
+    const email = detectDisplayEmail();
     chrome.runtime.sendMessage(
       {
         type: QUOTA_MESSAGE,
         version: 1,
         provider: 'gemini',
         observed_at: Math.floor(observedAtMs / 1000),
-        payload: { account_id: accountId, ...data },
+        payload: { account_id: accountId, ...data, ...(email ? { email } : {}) },
       },
       () => void chrome.runtime.lastError,
     );

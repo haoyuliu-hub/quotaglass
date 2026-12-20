@@ -169,7 +169,7 @@ export const PROVIDER_META: Record<
   open_ai: {
     name: 'OpenAI',
     short: 'GPT',
-    defaultLabel: 'ChatGPT Plus',
+    defaultLabel: 'ChatGPT',
     accent: '#10a37f',
     desc: 'ChatGPT 与 Codex 统一额度池 (wham/usage)',
     category: 'subscription',
@@ -179,17 +179,17 @@ export const PROVIDER_META: Record<
   google: {
     name: 'Google',
     short: 'Gemini',
-    defaultLabel: 'Gemini Pro',
+    defaultLabel: 'Gemini',
     accent: '#38bdf8',
     desc: 'Antigravity 开发池 + 独立 Gemini App / 网页端',
     category: 'subscription',
-    hint: '一键 agy 登录 / 网页桥接',
+    hint: '主号自动读取 / 网页桥接',
     keyUrl: 'https://gemini.google.com',
   },
   claude: {
     name: 'Claude',
     short: 'Claude',
-    defaultLabel: 'Claude Pro',
+    defaultLabel: 'Claude',
     accent: '#d97757',
     desc: 'Claude Pro / Max & Claude Code (5h / 7d)',
     category: 'subscription',
@@ -199,7 +199,7 @@ export const PROVIDER_META: Record<
   grok: {
     name: 'Grok',
     short: 'Grok',
-    defaultLabel: 'SuperGrok',
+    defaultLabel: 'Grok',
     accent: '#a3a3a3',
     desc: 'xAI SuperGrok / Grok Build (Token 或网页桥接)',
     category: 'subscription',
@@ -209,7 +209,7 @@ export const PROVIDER_META: Record<
   copilot: {
     name: 'Copilot',
     short: 'Copilot',
-    defaultLabel: 'GitHub Copilot',
+    defaultLabel: 'Copilot',
     accent: '#818cf8',
     desc: 'GitHub Copilot 高级请求 / Chat 月度配额',
     category: 'subscription',
@@ -219,7 +219,7 @@ export const PROVIDER_META: Record<
   cursor: {
     name: 'Cursor',
     short: 'Cursor',
-    defaultLabel: 'Cursor Pro',
+    defaultLabel: 'Cursor',
     accent: '#94a3b8',
     desc: '个人套餐用量 (Session Cookie) 或团队账单 Admin API',
     category: 'subscription',
@@ -229,7 +229,7 @@ export const PROVIDER_META: Record<
   zhipu: {
     name: '智谱 GLM',
     short: 'GLM',
-    defaultLabel: 'GLM Coding',
+    defaultLabel: '智谱 GLM',
     accent: '#3b82f6',
     desc: '智谱 BigModel / Z.ai GLM Coding Plan (5h / 周 / MCP)',
     category: 'cn_api',
@@ -239,7 +239,7 @@ export const PROVIDER_META: Record<
   mini_max: {
     name: 'MiniMax',
     short: 'MiniMax',
-    defaultLabel: 'MiniMax Coding',
+    defaultLabel: 'MiniMax',
     accent: '#f43f5e',
     desc: 'MiniMax / 海螺 Coding Plan (5h / 周度窗口)',
     category: 'cn_api',
@@ -249,7 +249,7 @@ export const PROVIDER_META: Record<
   deep_seek: {
     name: 'DeepSeek',
     short: 'DS',
-    defaultLabel: 'DeepSeek API',
+    defaultLabel: 'DeepSeek',
     accent: '#60a5fa',
     desc: '官方 API 账户余额查询 (CNY / USD)',
     category: 'cn_api',
@@ -259,7 +259,7 @@ export const PROVIDER_META: Record<
   moonshot: {
     name: 'Moonshot',
     short: 'Kimi',
-    defaultLabel: 'Kimi API',
+    defaultLabel: 'Kimi',
     accent: '#2dd4bf',
     desc: 'Kimi 开放平台余额 (.cn / .ai) 及 Kimi Code 订阅窗口',
     category: 'cn_api',
@@ -269,7 +269,7 @@ export const PROVIDER_META: Record<
   silicon_flow: {
     name: '硅基流动',
     short: 'SF',
-    defaultLabel: 'SiliconFlow',
+    defaultLabel: '硅基流动',
     accent: '#7c3aed',
     desc: '硅基流动 .cn / .com 官方账户余额（含充值与赠金）',
     category: 'cn_api',
@@ -279,7 +279,7 @@ export const PROVIDER_META: Record<
   open_ai_api: {
     name: 'OpenAI API',
     short: 'OAI API',
-    defaultLabel: 'OpenAI Org',
+    defaultLabel: 'OpenAI API',
     accent: '#14b8a6',
     desc: 'Organization Costs API 本月消费（需 sk-admin Key）',
     category: 'global_api',
@@ -289,7 +289,7 @@ export const PROVIDER_META: Record<
   anthropic_api: {
     name: 'Anthropic API',
     short: 'Ant API',
-    defaultLabel: 'Anthropic Org',
+    defaultLabel: 'Anthropic API',
     accent: '#e07a5f',
     desc: 'Admin Cost Report 本月消费（需 sk-ant-admin Key）',
     category: 'global_api',
@@ -299,7 +299,7 @@ export const PROVIDER_META: Record<
   mistral: {
     name: 'Mistral AI',
     short: 'Mistral',
-    defaultLabel: 'Mistral Org',
+    defaultLabel: 'Mistral',
     accent: '#f97316',
     desc: 'Mistral Admin Usage 本月消费（Enterprise Key）',
     category: 'global_api',
@@ -309,7 +309,7 @@ export const PROVIDER_META: Record<
   perplexity: {
     name: 'Perplexity',
     short: 'PPLX',
-    defaultLabel: 'Perplexity API',
+    defaultLabel: 'Perplexity',
     accent: '#06b6d4',
     desc: 'Analytics Credit Usage 本月消费（Org Key）',
     category: 'global_api',
@@ -319,7 +319,7 @@ export const PROVIDER_META: Record<
   together: {
     name: 'Together AI',
     short: 'Together',
-    defaultLabel: 'Together API',
+    defaultLabel: 'Together',
     accent: '#6366f1',
     desc: 'Billing Usage API 本月消费（Org Key）',
     category: 'global_api',
@@ -348,10 +348,33 @@ export const PROVIDER_META: Record<
   custom: {
     name: '自定义 AI',
     short: 'AI',
-    defaultLabel: '自定义服务',
+    defaultLabel: '自定义 AI',
     accent: '#f59e0b',
     desc: '任意 HTTPS JSON 余额 / 百分比接口',
     category: 'gateway',
     hint: 'URL + JSON 路径',
   },
 };
+
+/**
+ * Uniform Arabic-numeral natural naming across unlimited accounts of every AI provider:
+ * `ChatGPT 1`, `Gemini 1`, `Gemini 2`, `Gemini 3`, ..., filling the smallest unused gap.
+ */
+export function nextNaturalAccountLabel(
+  kind: AccountKind,
+  accounts: { config: { kind: AccountKind; label: string } }[],
+): string {
+  const base = PROVIDER_META[kind].defaultLabel;
+  const prefix = `${base} `;
+  const used = new Set<number>();
+  for (const acc of accounts) {
+    if (acc.config.kind !== kind) continue;
+    if (acc.config.label.startsWith(prefix)) {
+      const n = Number(acc.config.label.slice(prefix.length).trim());
+      if (Number.isInteger(n) && n >= 1) used.add(n);
+    }
+  }
+  let n = 1;
+  while (used.has(n)) n += 1;
+  return `${base} ${n}`;
+}

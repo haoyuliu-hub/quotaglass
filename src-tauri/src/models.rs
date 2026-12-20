@@ -49,6 +49,31 @@ impl AccountKind {
         }
     }
 
+    /// Clean base name used for uniform Arabic-numeral natural numbering (`ChatGPT 1`, `Gemini 2`, ...).
+    pub fn natural_base_name(&self) -> &'static str {
+        match self {
+            Self::OpenAi => "ChatGPT",
+            Self::Google => "Gemini",
+            Self::Claude => "Claude",
+            Self::Grok => "Grok",
+            Self::Copilot => "Copilot",
+            Self::Cursor => "Cursor",
+            Self::Zhipu => "智谱 GLM",
+            Self::MiniMax => "MiniMax",
+            Self::DeepSeek => "DeepSeek",
+            Self::OpenRouter => "OpenRouter",
+            Self::Moonshot => "Kimi",
+            Self::SiliconFlow => "硅基流动",
+            Self::OneApi => "中转网关",
+            Self::OpenAiApi => "OpenAI API",
+            Self::AnthropicApi => "Anthropic API",
+            Self::Mistral => "Mistral",
+            Self::Perplexity => "Perplexity",
+            Self::Together => "Together",
+            Self::Custom => "自定义 AI",
+        }
+    }
+
     /// Credential tag used in Windows Credential Manager for token/API-key based providers.
     pub fn api_key_tag(&self) -> Option<&'static str> {
         match self {
@@ -121,7 +146,7 @@ impl AccountConfig {
             Self {
                 id: "openai-1".into(),
                 kind: AccountKind::OpenAi,
-                label: "ChatGPT Plus".into(),
+                label: "ChatGPT 1".into(),
                 email: None,
                 plan_label: Some("Plus".into()),
                 enabled: true,
@@ -138,7 +163,7 @@ impl AccountConfig {
             Self {
                 id: "google-1".into(),
                 kind: AccountKind::Google,
-                label: "Gemini Pro #1".into(),
+                label: "Gemini 1".into(),
                 email: None,
                 plan_label: Some("Google AI Pro".into()),
                 enabled: true,
@@ -155,7 +180,7 @@ impl AccountConfig {
             Self {
                 id: "google-2".into(),
                 kind: AccountKind::Google,
-                label: "Gemini Pro #2".into(),
+                label: "Gemini 2".into(),
                 email: None,
                 plan_label: Some("Google AI Pro".into()),
                 enabled: true,
@@ -172,7 +197,7 @@ impl AccountConfig {
             Self {
                 id: "google-3".into(),
                 kind: AccountKind::Google,
-                label: "Gemini Pro #3".into(),
+                label: "Gemini 3".into(),
                 email: None,
                 plan_label: Some("Google AI Pro".into()),
                 enabled: true,

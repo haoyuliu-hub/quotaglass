@@ -42,7 +42,7 @@ export function formatPercent(pct: number | null | undefined): string {
 }
 
 export function formatCountdown(resetsAtUnix: number | null | undefined, nowUnix: number): string {
-  if (resetsAtUnix == null || !Number.isFinite(resetsAtUnix)) return '';
+  if (resetsAtUnix == null || !Number.isFinite(resetsAtUnix) || resetsAtUnix <= 0) return '';
   const diff = Math.max(0, Math.floor(resetsAtUnix - nowUnix));
   if (diff === 0) return '即将重置';
   const days = Math.floor(diff / 86_400);

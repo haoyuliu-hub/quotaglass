@@ -30,8 +30,9 @@ import {
   PROVIDER_META,
   type ProviderCategory,
   type ThemeMode,
+  nextNaturalAccountLabel,
 } from '../types';
-import { accountMetricLabel, applyThemeWithSuppression } from '../utils/format';
+import { accountMetricLabel, applyThemeWithSuppression, quotaTone } from '../utils/format';
 import { detectProviderFromToken } from '../utils/keyDetect';
 import { ProviderGlyph } from './BrandIcons';
 import {
@@ -114,8 +115,17 @@ export function SettingsWindow() {
   const pollTimerRef = useRef<number | null>(null);
 
   const [tokenDrafts, setTokenDrafts] = useState<Record<string, string>>({});
+  const [labelDrafts, setLabelDrafts] = useState<Record<string, string>>({});
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
+
+  const primaryGoogleId = useMemo(() => {
+    if (!dashboard) return null;
+    const googles = [...dashboard.accounts]
+      .filter((a) => a.config.kind === 'google')
+      .sort((a, b) => a.config.sort_order - b.config.sort_order || a.config.id.localeCompare(b.config.id));
+    return googles[0]?.config.id ?? null;
+  }, [dashboard]);
 
   const detectedFromPaste = useMemo(
     () => detectProviderFromToken(smartPasteDraft),
@@ -213,7 +223,7 @@ export function SettingsWindow() {
     const raw = sanitizeTokenInput(smartPasteDraft);
     const kind = detectedFromPaste.kind;
     const sameKindCount = dashboard.accounts.filter((a) => a.config.kind === kind).length;
-    const label = newLabel.trim() || `${detectedFromPaste.label}${sameKindCount > 0 ? ` #${sameKindCount + 1}` : ''}`;
+    const label = newLabel.trim() || nextNaturalAccountLabel(kind, dashboard.accounts);
     const id = `${kind}-${Date.now()}`;
     const cfg: AccountConfig = {
       id,
@@ -360,8 +370,7 @@ export function SettingsWindow() {
   const handleCreateAccount = async () => {
     if (!dashboard) return;
     const sameKindCount = dashboard.accounts.filter((a) => a.config.kind === newKind).length;
-    const label =
-      newLabel.trim() || `${PROVIDER_META[newKind].defaultLabel} #${sameKindCount + 1}`;
+    const label = newLabel.trim() || nextNaturalAccountLabel(newKind, dashboard.accounts);
     const id = `${newKind}-${Date.now()}`;
     const cfg: AccountConfig = {
       id,
@@ -779,7 +788,7 @@ export function SettingsWindow() {
                       <input
                         className="qg-input"
                         style={{ flex: 1 }}
-                        placeholder={`名称（默认：${PROVIDER_META[newKind].defaultLabel}）`}
+                        placeholder={`名称（默认：${nextNaturalAccountLabel(newKind, dashboard.accounts)}）`}
                         value={newLabel}
                         onChange={(e) => setNewLabel(e.target.value)}
                         onKeyDown={(e) => {
@@ -862,7 +871,12 @@ export function SettingsWindow() {
                                       width: 6,
                                       height: 6,
                                       borderRadius: 999,
-                                      background: 'var(--quota-ok)',
+                                      background: `var(--quota-${quotaTone(
+                                        acc.lowest_remaining,
+                                        acc.lowest_remaining != null || acc.balance_display
+                                          ? 'live'
+                                          : 'auth_required',
+                                      )})`,
                                     }}
                                   />
                                   <span className="tabular-nums" style={{ fontSize: 13, fontWeight: 640, color: 'var(--text-primary)' }}>
@@ -904,6 +918,31 @@ export function SettingsWindow() {
                               background: 'var(--glass-surface)',
                             }}
                           >
+                            {/* Clean inline nickname editor (no robotic #1/#2 labels) */}
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)', whiteSpace: 'nowrap' }}>
+                                备注名称
+                              </span>
+                              <input
+                                className="qg-input"
+                                style={{ flex: 1, padding: '4px 9px', fontSize: 12 }}
+                                value={labelDrafts[acc.config.id] ?? acc.config.label}
+                                onChange={(e) =>
+                                  setLabelDrafts((prev) => ({ ...prev, [acc.config.id]: e.target.value }))
+                                }
+                                onBlur={() => {
+                                  const next = (labelDrafts[acc.config.id] ?? acc.config.label).trim();
+                                  if (next && next !== acc.config.label) {
+                                    void handleUpsertAccount({ ...acc.config, label: next });
+                                  }
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    (e.target as HTMLInputElement).blur();
+                                  }
+                                }}
+                              />
+                            </div>
                             {kind === 'open_ai' && (
                               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                                 <Button
@@ -940,57 +979,98 @@ export function SettingsWindow() {
                               </div>
                             )}
 
-                            {kind === 'google' && (
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                                {/* Card 1: Antigravity (IDE & agy CLI) */}
-                                <div
-                                  style={{
-                                    padding: '11px 13px',
-                                    borderRadius: 10,
-                                    border: '0.5px solid var(--glass-border-subtle)',
-                                    background: 'var(--inset-group-bg)',
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    gap: 8,
-                                  }}
-                                >
-                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                                    <span style={{ fontSize: 12.5, fontWeight: 620 }}>① Antigravity 开发池</span>
-                                    <span style={{ fontSize: 11, color: dashboard.agy_cli_detected ? 'var(--quota-ok)' : 'var(--text-tertiary)' }}>
-                                      {dashboard.agy_cli_detected ? '已检测到 agy' : '需安装 agy 或导入 JSON'}
-                                    </span>
-                                  </div>
-                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                                    <Button
-                                      variant="filled"
-                                      size="sm"
-                                      className="qg-primary-btn"
-                                      icon={<KeyRound size={13} />}
-                                      onClick={() => void handleLaunchAgyLogin(acc.config.id)}
-                                    >
-                                      一键浏览器登录
-                                    </Button>
-                                    {dashboard.google_oauth_client_configured && (
-                                      <Button
-                                        size="sm"
-                                        onClick={() => void handleGoogleLogin(acc.config.id)}
+                            {kind === 'google' && (() => {
+                              const isPrimaryGoogle = acc.config.id === primaryGoogleId;
+                              const agyLive = acc.services.some(
+                                (s) => s.service_id === 'antigravity' && s.status === 'live',
+                              );
+                              return (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                                  {/* Card 1: Antigravity (IDE & agy CLI — zero scary black terminal) */}
+                                  <div
+                                    style={{
+                                      padding: '11px 13px',
+                                      borderRadius: 10,
+                                      border: '0.5px solid var(--glass-border-subtle)',
+                                      background: 'var(--inset-group-bg)',
+                                      display: 'flex',
+                                      flexDirection: 'column',
+                                      gap: 8,
+                                    }}
+                                  >
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                                      <span style={{ fontSize: 12.5, fontWeight: 620 }}>① Antigravity 开发池</span>
+                                      <span
+                                        style={{
+                                          fontSize: 11,
+                                          color: isPrimaryGoogle && agyLive ? 'var(--quota-ok)' : 'var(--text-tertiary)',
+                                        }}
                                       >
-                                        OAuth 授权
-                                      </Button>
+                                        {isPrimaryGoogle && agyLive
+                                          ? '已自动读取本机登录'
+                                          : isPrimaryGoogle
+                                            ? dashboard.agy_cli_detected
+                                              ? '待同步主账号'
+                                              : '未检测到 agy'
+                                            : '独立账号（不共用主号）'}
+                                      </span>
+                                    </div>
+
+                                    {isPrimaryGoogle && agyLive ? (
+                                      <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                                        {acc.config.email
+                                          ? `当前绑定邮箱：${acc.config.email}（静默后台同步，无需再打开命令行）。`
+                                          : '已静默连接本机 Antigravity 登录态，无需再打开命令行。'}
+                                      </div>
+                                    ) : (
+                                      <>
+                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                                          {isPrimaryGoogle && dashboard.agy_cli_detected && (
+                                            <Button
+                                              variant="filled"
+                                              size="sm"
+                                              className="qg-primary-btn"
+                                              icon={<RefreshCw size={12.5} />}
+                                              onClick={() => void handleLaunchAgyLogin(acc.config.id)}
+                                            >
+                                              静默同步本机登录
+                                            </Button>
+                                          )}
+                                          {dashboard.google_oauth_client_configured ? (
+                                            <Button
+                                              variant="filled"
+                                              size="sm"
+                                              className="qg-primary-btn"
+                                              icon={<KeyRound size={13} />}
+                                              onClick={() => void handleGoogleLogin(acc.config.id)}
+                                            >
+                                              浏览器登录 Google
+                                            </Button>
+                                          ) : (
+                                            !isPrimaryGoogle && (
+                                              <Button
+                                                size="sm"
+                                                onClick={() => setShowOAuthClient(true)}
+                                              >
+                                                配置独立 OAuth 客户端
+                                              </Button>
+                                            )
+                                          )}
+                                          <Button
+                                            size="sm"
+                                            onClick={() => void handleImportFile(acc.config.id, 'import_google_oauth_json', true)}
+                                          >
+                                            导入 oauth_creds.json
+                                          </Button>
+                                        </div>
+                                        <div style={{ fontSize: 11, color: 'var(--text-tertiary)', lineHeight: 1.45 }}>
+                                          {isPrimaryGoogle
+                                            ? '若在 Antigravity 客户端中登录，应用会自动识别并显示邮箱与额度。'
+                                            : '本机 agy 仅保存 1 个主账号。监控第 2、3 个独立 Google 账号请优先用下方网页桥接（自动识别邮箱、零配置），或配置独立 OAuth / 导入 JSON。'}
+                                        </div>
+                                      </>
                                     )}
-                                    <Button
-                                      size="sm"
-                                      onClick={() => void handleImportFile(acc.config.id, 'import_google_oauth_json', true)}
-                                    >
-                                      导入 oauth_creds.json
-                                    </Button>
                                   </div>
-                                  <div style={{ fontSize: 11, color: 'var(--text-tertiary)', lineHeight: 1.45 }}>
-                                    {acc.config.sort_order > 1
-                                      ? '点击后将为该账号创建独立登录环境，在弹出的窗口完成 Google 登录即自动同步。'
-                                      : '免填 Client ID，直接调用官方 agy 在浏览器完成 Google 登录，成功后自动同步。'}
-                                  </div>
-                                </div>
 
                                 {/* Card 2: Independent Gemini Web (/u/slot) */}
                                 <div
@@ -1047,18 +1127,19 @@ export function SettingsWindow() {
                                   </div>
                                 </div>
 
-                                <SettingToggle
-                                  label="启用旧版 Gemini CLI（仅企业 / Workspace）"
-                                  checked={acc.config.enable_legacy_gemini_cli}
-                                  onChange={(checked) =>
-                                    void handleUpsertAccount({
-                                      ...acc.config,
-                                      enable_legacy_gemini_cli: checked,
-                                    })
-                                  }
-                                />
-                              </div>
-                            )}
+                                  <SettingToggle
+                                    label="启用旧版 Gemini CLI（仅企业 / Workspace）"
+                                    checked={acc.config.enable_legacy_gemini_cli}
+                                    onChange={(checked) =>
+                                      void handleUpsertAccount({
+                                        ...acc.config,
+                                        enable_legacy_gemini_cli: checked,
+                                      })
+                                    }
+                                  />
+                                </div>
+                              );
+                            })()}
 
                             {isTokenProvider && (
                               <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
@@ -1661,7 +1742,7 @@ export function SettingsWindow() {
                   关于
                 </h1>
                 <div className="qg-inset-group" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div style={{ fontSize: 15, fontWeight: 680 }}>QuotaGlass v0.4.0</div>
+                  <div style={{ fontSize: 15, fontWeight: 680 }}>QuotaGlass v0.5.0</div>
                   <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.6 }}>
                     Windows 11 液态玻璃多 AI 额度监控悬浮组件，支持 19 类主流 AI 协议与通用中转 / 自定义 JSON 接口，基于 Tauri 2、Rust、React 19、Motion 与 Glisse 构建，MIT 开源许可。所有凭证仅存储于 Windows 凭据管理器。
                   </p>
