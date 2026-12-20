@@ -7,8 +7,8 @@
 Built with **Tauri 2**, **Rust**, **React 19**, **Motion**, and **[Glisse](https://github.com/0kzh/glisse)** (Apple iOS 26 / macOS Tahoe Liquid Glass for the web).
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg?style=flat-square)](LICENSE)
-[![CI](https://github.com/haoyuliu1007/quotaglass/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/haoyuliu1007/quotaglass/actions/workflows/ci.yml)
-[![Platform](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D6?style=flat-square&logo=windows)](https://github.com/haoyuliu1007/quotaglass/releases)
+[![CI](https://github.com/haoyuliu-hub/quotaglass/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/haoyuliu-hub/quotaglass/actions/workflows/ci.yml)
+[![Platform](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D6?style=flat-square&logo=windows)](https://github.com/haoyuliu-hub/quotaglass/releases)
 [![Tauri 2](https://img.shields.io/badge/Tauri-2.x-24C8DB?style=flat-square&logo=tauri)](https://tauri.app)
 [![Rust](https://img.shields.io/badge/Rust-1.85+-000000?style=flat-square&logo=rust)](https://www.rust-lang.org)
 
@@ -109,7 +109,7 @@ Real measurements collected over a 60-second idle window (collapsed capsule, set
 ## Quick Start
 
 ### Install (Windows 10 / 11 x64)
-Download `QuotaGlass_0.2.0_x64-setup.exe` (NSIS, per-user, no admin required) or `QuotaGlass_0.2.0_x64_en-US.msi` from [Releases](https://github.com/haoyuliu1007/quotaglass/releases).
+Download `QuotaGlass_0.2.0_x64-setup.exe` (NSIS, per-user, no admin required) or `QuotaGlass_0.2.0_x64_en-US.msi` from [Releases](https://github.com/haoyuliu-hub/quotaglass/releases).
 
 On first launch, QuotaGlass **read-only imports** your local `~/.codex/auth.json` (if present) straight into Windows Credential Manager without modifying the source file. Add any additional OpenAI, Google, Claude, Grok, Copilot, DeepSeek, OpenRouter, Moonshot, or Custom accounts inside **Settings → 账号管理**.
 

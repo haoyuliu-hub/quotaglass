@@ -10,4 +10,4 @@
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability, please open a private security advisory on GitHub (`haoyuliu1007/quotaglass/security/advisories`) rather than posting secrets or exploit details in a public issue.
+If you discover a security vulnerability, please open a private security advisory on GitHub (`haoyuliu-hub/quotaglass/security/advisories`) rather than posting secrets or exploit details in a public issue.
