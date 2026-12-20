@@ -94,7 +94,7 @@ flowchart LR
 
 ## Measured Performance (Windows 11 x64, 150% DPI)
 
-Real measurements collected over a 60-second idle window (collapsed capsule, settings closed, 32 logical CPUs) — see [`docs/PERFORMANCE_REPORT.md`](docs/PERFORMANCE_REPORT.md):
+Real measurements collected over a 60-second idle window (**v0.1.0 baseline**, collapsed capsule, settings closed, 32 logical CPUs) — see [`docs/PERFORMANCE_REPORT.md`](docs/PERFORMANCE_REPORT.md):
 
 | Metric | Rust Core (`QuotaGlass.exe`) | Full Process Tree (incl. WebView2) |
 |---|---:|---:|
@@ -140,7 +140,7 @@ npx.cmd tauri build --bundles nsis,msi
 - Secrets never touch SQLite, JSON configs, logs, or Browser Bridge caches.
 - Read-only imports never mutate `~/.codex/auth.json`, `~/.claude/.credentials.json`, or `~/.grok/auth.json`.
 - No scraping of undocumented local IDE process command lines or CSRF tokens.
-- See [`SECURITY.md`](SECURITY.md) for vulnerability reporting.
+- See [`SECURITY.md`](SECURITY.md) for vulnerability reporting, [`CONTRIBUTING.md`](CONTRIBUTING.md) for contribution guidelines, and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) for community standards.
 
 ---
 

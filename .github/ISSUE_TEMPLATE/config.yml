@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security Vulnerability (Private Advisory)
+    url: https://github.com/haoyuliu-hub/quotaglass/security/advisories/new
+    about: Please report security issues or credential leaks privately instead of opening a public issue.
+  - name: Setup & Multi-Account Guide
+    url: https://github.com/haoyuliu-hub/quotaglass/blob/main/docs/SETUP_GUIDE.md
+    about: Configuration instructions for all 9 providers, Browser Bridge, and Windows DPI behavior.

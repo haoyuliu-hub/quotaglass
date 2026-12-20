@@ -1,0 +1,61 @@
+name: Bug Report
+description: Report a bug, quota parsing error, or Windows UI issue in QuotaGlass.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve QuotaGlass! **Please do NOT paste any OAuth tokens, API keys, cookies, or private emails.**
+  - type: input
+    id: version
+    attributes:
+      label: QuotaGlass Version
+      placeholder: e.g. v0.2.0
+    validations:
+      required: true
+  - type: input
+    id: os_dpi
+    attributes:
+      label: Windows Version & Display Scaling (DPI)
+      placeholder: e.g. Windows 11 24H2 x64, 150% DPI (2560x1600)
+    validations:
+      required: true
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Affected Area / Provider
+      options:
+        - UI / Liquid Glass / Docking
+        - OpenAI (ChatGPT & Codex unified pool)
+        - Google (Antigravity / Gemini App Bridge / Legacy Gemini CLI)
+        - Anthropic Claude
+        - xAI Grok
+        - GitHub Copilot
+        - DeepSeek / OpenRouter / Moonshot / Custom AI
+        - System Tray / Autostart / Notifications
+        - Installer / Build
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs Actual Behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Output (Sanitized)
+      description: Optional output from `probe-verify.exe` or console errors (remove any email/token).
+      render: text

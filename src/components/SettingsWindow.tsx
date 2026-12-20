@@ -309,10 +309,10 @@ export function SettingsWindow() {
               </button>
             ))}
 
-            <div style={{ marginTop: 'auto', padding: '10px 10px 2px', fontSize: 10.5, color: 'var(--text-tertiary)', lineHeight: 1.5 }}>
+            <div style={{ marginTop: 'auto', padding: '10px 8px 2px', fontSize: 10, color: 'var(--text-tertiary)', lineHeight: 1.5, whiteSpace: 'nowrap' }}>
               UI 材质：0kzh/glisse (MIT)
               <br />
-              凭证存储：Windows 凭据管理器
+              凭证：Windows 凭据管理器
             </div>
           </Glass>
         </aside>
@@ -345,6 +345,7 @@ export function SettingsWindow() {
                 <Button
                   variant="filled"
                   icon={<Plus size={14} />}
+                  style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
                   onClick={() => setShowAddForm((v) => !v)}
                 >
                   添加账号

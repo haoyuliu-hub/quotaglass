@@ -1,0 +1,50 @@
+name: Provider Request
+description: Request support for a new AI subscription or API balance provider.
+title: "[Provider]: "
+labels: ["enhancement", "provider"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        QuotaGlass only integrates official APIs, documented local CLIs, or explicit read-only Browser Bridges — never undocumented IDE process scraping or fabricated percentages.
+  - type: input
+    id: provider_name
+    attributes:
+      label: Provider Name
+      placeholder: e.g. Mistral, Perplexity, SiliconFlow
+    validations:
+      required: true
+  - type: input
+    id: endpoint
+    attributes:
+      label: Official Quota / Balance Endpoint or Docs URL
+      placeholder: https://docs.example.com/api/billing
+    validations:
+      required: true
+  - type: dropdown
+    id: auth_type
+    attributes:
+      label: Authentication Method
+      options:
+        - API Key (Bearer token)
+        - OAuth 2.0 / Local CLI credentials file
+        - Web UI only (Browser Bridge candidate)
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: metric_type
+    attributes:
+      label: Data Returned by Endpoint
+      options:
+        - Percentage / Rate-limit windows (5h / 7d / monthly)
+        - Monetary balance / credits only
+        - Both windows and balance
+    validations:
+      required: true
+  - type: textarea
+    id: sample_json
+    attributes:
+      label: Example JSON Response (Sanitized)
+      description: Help contributors map fields cleanly.
+      render: json
