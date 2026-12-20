@@ -48,6 +48,14 @@ pub struct GoogleOAuthClientConfig {
     pub client_secret: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AgyProfileSecret {
+    pub token_filename: String,
+    pub token_json: String,
+    pub installation_id: String,
+    pub email: Option<String>,
+}
+
 fn entry(key: &str) -> Result<Entry> {
     Entry::new(KEYRING_SERVICE, key).map_err(|e| anyhow!("Windows Credential Manager error: {e}"))
 }
@@ -145,6 +153,9 @@ pub fn openai_secret_key(account_id: &str) -> String {
 pub fn google_secret_key(account_id: &str) -> String {
     format!("google:{account_id}:oauth")
 }
+pub fn agy_profile_secret_key(account_id: &str) -> String {
+    format!("agy_profile:{account_id}:token")
+}
 pub fn claude_secret_key(account_id: &str) -> String {
     format!("claude:{account_id}:oauth")
 }
@@ -177,6 +188,19 @@ pub fn delete_google_secret(account_id: &str) -> Result<()> {
 }
 pub fn has_google_secret(account_id: &str) -> bool {
     matches!(load_google_secret(account_id), Ok(Some(_)))
+}
+
+pub fn save_agy_profile_secret(account_id: &str, secret: &AgyProfileSecret) -> Result<()> {
+    save_json(&agy_profile_secret_key(account_id), secret)
+}
+pub fn load_agy_profile_secret(account_id: &str) -> Result<Option<AgyProfileSecret>> {
+    load_json(&agy_profile_secret_key(account_id))
+}
+pub fn delete_agy_profile_secret(account_id: &str) -> Result<()> {
+    delete_key(&agy_profile_secret_key(account_id))
+}
+pub fn has_agy_profile_secret(account_id: &str) -> bool {
+    matches!(load_agy_profile_secret(account_id), Ok(Some(_)))
 }
 
 pub fn save_claude_secret(account_id: &str, secret: &ClaudeOAuthSecret) -> Result<()> {
@@ -241,6 +265,7 @@ const API_KEY_TAGS: &[&str] = &[
 pub fn has_any_account_secret(account_id: &str) -> bool {
     if has_openai_secret(account_id)
         || has_google_secret(account_id)
+        || has_agy_profile_secret(account_id)
         || has_claude_secret(account_id)
     {
         return true;
@@ -253,6 +278,7 @@ pub fn has_any_account_secret(account_id: &str) -> bool {
 pub fn delete_all_secrets_for_account(account_id: &str) {
     let _ = delete_openai_secret(account_id);
     let _ = delete_google_secret(account_id);
+    let _ = delete_agy_profile_secret(account_id);
     let _ = delete_claude_secret(account_id);
     for tag in API_KEY_TAGS {
         let _ = delete_api_key_secret(tag, account_id);
@@ -630,5 +656,30 @@ mod tests {
         let lloaded: Option<OpenAiOAuthSecret> = load_json(&lkey).expect("load chunked payload");
         delete_key(&lkey).expect("cleanup chunked");
         assert_eq!(lloaded.unwrap().access_token.len(), 2100);
+
+        let agy_acct = format!("unit-agy-{}", uuid::Uuid::new_v4());
+        let agy_secret = AgyProfileSecret {
+            token_filename: "antigravity-oauth-token".into(),
+            token_json: serde_json::json!({
+                "id_token_email": "second@example.com",
+                "token": {
+                    "access_token": "tok_agy_sample",
+                    "refresh_token": "ref_agy_sample"
+                }
+            })
+            .to_string(),
+            installation_id: uuid::Uuid::new_v4().to_string(),
+            email: Some("second@example.com".into()),
+        };
+        save_agy_profile_secret(&agy_acct, &agy_secret).expect("save agy profile");
+        assert!(has_agy_profile_secret(&agy_acct));
+        assert!(has_any_account_secret(&agy_acct));
+        assert_eq!(
+            load_agy_profile_secret(&agy_acct).unwrap().as_ref(),
+            Some(&agy_secret)
+        );
+        delete_all_secrets_for_account(&agy_acct);
+        assert!(!has_agy_profile_secret(&agy_acct));
+        assert!(!has_any_account_secret(&agy_acct));
     }
 }

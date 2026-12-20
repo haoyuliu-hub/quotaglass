@@ -2,6 +2,19 @@
 
 All notable changes to **QuotaGlass** are documented in this file.
 
+## [0.8.0] - 2026-12-20
+
+### Added
+- **1-click unlimited concurrent multi-account Google Antigravity login (zero `client_secret.json`)**:
+  - Uses isolated per-account `agy.exe` homes with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` (never touching your global Antigravity login or `%USERPROFILE%\.gemini`).
+  - Encrypts each account's `agy` token JSON & `installation_id` exclusively inside **Windows Credential Manager** (`secrets::AgyProfileSecret`), staging them into an ephemeral RAII `TempDir` only during hidden `agy.exe usage --json` polls and persisting refreshed tokens back automatically (concurrency capped at 3 via Tokio `Semaphore`).
+  - Clicking **`浏览器登录 Google 账号`** in Settings now opens the browser directly for `Gemini 2`, `Gemini 3`, `Gemini 10`, or any number of accounts — no Google Cloud Console or `client_secret.json` required.
+  - Added **`切换 / 重新登录`** action for connected Google accounts and tucked legacy `client_secret.json` / `oauth_creds.json` imports inside a clean collapsible `高级：导入 OAuth JSON / 企业版凭据` section.
+
+### Fixed
+- **Clean credential unbinding for Google accounts**: `remove_account_credentials` now clears both `google:*:oauth` and `agy_profile:*:token` entries plus the cached `antigravity` snapshot.
+- **Isolated-profile ownership guard**: `find_primary_agy_google_id` excludes Google accounts that already hold their own isolated `agy_profile` secret so they never steal the default shared `agy` session.
+
 ## [0.7.1] - 2026-12-20
 
 ### Fixed

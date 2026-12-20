@@ -530,10 +530,11 @@ export function SettingsWindow() {
 
   const handleGoogleLogin = async (accountId: string) => {
     setBusyId(accountId);
+    flash('ok', '已打开浏览器，请在页面中选择要绑定的 Google 账号并确认授权...');
     try {
       const updated = await invoke<DashboardState>('start_google_oauth_login', { accountId });
       setDashboard(updated);
-      flash('ok', 'Google 授权成功');
+      flash('ok', 'Google 账号登录成功，已启用独立后台实时监控');
     } catch (e) {
       flash('err', String(e));
     } finally {
@@ -1077,12 +1078,15 @@ export function SettingsWindow() {
 
                             {kind === 'google' && (() => {
                               const isPrimaryGoogle = acc.config.id === primaryGoogleId;
-                              const agyLive = acc.services.some(
-                                (s) => s.service_id === 'antigravity' && s.status === 'live',
-                              );
+                              const agySvc = acc.services.find((s) => s.service_id === 'antigravity');
+                              const agyLive = agySvc?.status === 'live';
+                              const agyCached = agySvc?.status === 'cached';
+                              const isLoggingIn = busyId === acc.config.id;
+                              const canDirectBrowserLogin =
+                                dashboard.agy_cli_detected || dashboard.google_oauth_client_configured;
                               return (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                                  {/* Card 1: Antigravity (IDE & agy CLI — zero scary black terminal) */}
+                                  {/* Card 1: Antigravity (isolated per-account browser sign-in — zero client_secret.json!) */}
                                   <div
                                     style={{
                                       padding: '11px 13px',
@@ -1099,55 +1103,80 @@ export function SettingsWindow() {
                                       <span
                                         style={{
                                           fontSize: 11,
-                                          color: isPrimaryGoogle && agyLive ? 'var(--quota-ok)' : 'var(--text-tertiary)',
+                                          color: agyLive
+                                            ? 'var(--quota-ok)'
+                                            : agyCached
+                                              ? 'var(--quota-warn)'
+                                              : 'var(--text-tertiary)',
                                         }}
                                       >
-                                        {isPrimaryGoogle && agyLive
+                                        {agyLive && isPrimaryGoogle
                                           ? '已自动读取本机登录'
-                                          : isPrimaryGoogle
-                                            ? dashboard.agy_cli_detected
-                                              ? '待同步主账号'
-                                              : '未检测到 agy'
-                                            : '独立账号（不共用主号）'}
+                                          : agyLive
+                                            ? '独立登录已连接'
+                                            : agyCached
+                                              ? '缓存中 · 可重新登录'
+                                              : '支持无限多账号并发'}
                                       </span>
                                     </div>
 
-                                    {isPrimaryGoogle && agyLive ? (
-                                      <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                                        {acc.config.email
-                                          ? `当前绑定邮箱：${acc.config.email}（静默后台同步，无需再打开命令行）。`
-                                          : '已静默连接本机 Antigravity 登录态，无需再打开命令行。'}
+                                    {agyLive ? (
+                                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                                        <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                                          {acc.config.email
+                                            ? `当前绑定邮箱：${acc.config.email}。静默后台实时监控，独立凭据存放在 Windows 凭据管理器，不干扰其他账号。`
+                                            : '已静默连接并实时监控，独立凭据存放在 Windows 凭据管理器，不干扰其他账号。'}
+                                        </div>
+                                        {canDirectBrowserLogin && (
+                                          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                                            <Button
+                                              size="sm"
+                                              disabled={isLoggingIn}
+                                              icon={<RefreshCw size={12.5} className={isLoggingIn ? 'spin-slow' : undefined} />}
+                                              onClick={() => void handleGoogleLogin(acc.config.id)}
+                                            >
+                                              {isLoggingIn ? '等待浏览器授权中...' : '切换 / 重新登录'}
+                                            </Button>
+                                          </div>
+                                        )}
                                       </div>
                                     ) : (
                                       <>
                                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                                          {isPrimaryGoogle && dashboard.agy_cli_detected && (
-                                            <Button
-                                              variant="filled"
-                                              size="sm"
-                                              className="qg-primary-btn"
-                                              icon={<RefreshCw size={12.5} />}
-                                              onClick={() => void handleLaunchAgyLogin(acc.config.id)}
-                                            >
-                                              静默同步本机登录
-                                            </Button>
-                                          )}
-                                          {dashboard.google_oauth_client_configured ? (
-                                            <Button
-                                              variant="filled"
-                                              size="sm"
-                                              className="qg-primary-btn"
-                                              icon={<KeyRound size={13} />}
-                                              onClick={() => void handleGoogleLogin(acc.config.id)}
-                                            >
-                                              浏览器登录此 Google 账号
-                                            </Button>
+                                          {canDirectBrowserLogin ? (
+                                            <>
+                                              <Button
+                                                variant="filled"
+                                                size="sm"
+                                                className="qg-primary-btn"
+                                                disabled={isLoggingIn}
+                                                icon={
+                                                  isLoggingIn ? (
+                                                    <RefreshCw size={12.5} className="spin-slow" />
+                                                  ) : (
+                                                    <KeyRound size={13} />
+                                                  )
+                                                }
+                                                onClick={() => void handleGoogleLogin(acc.config.id)}
+                                              >
+                                                {isLoggingIn ? '等待浏览器授权中...' : '浏览器登录 Google 账号'}
+                                              </Button>
+                                              {isPrimaryGoogle && dashboard.agy_cli_detected && (
+                                                <Button
+                                                  size="sm"
+                                                  icon={<RefreshCw size={12.5} />}
+                                                  onClick={() => void handleLaunchAgyLogin(acc.config.id)}
+                                                >
+                                                  同步当前主账号
+                                                </Button>
+                                              )}
+                                            </>
                                           ) : (
                                             <>
                                               <Button
-                                                variant={!isPrimaryGoogle ? 'filled' : undefined}
+                                                variant="filled"
                                                 size="sm"
-                                                className={!isPrimaryGoogle ? 'qg-primary-btn' : undefined}
+                                                className="qg-primary-btn"
                                                 icon={<KeyRound size={13} />}
                                                 onClick={() => void handleImportGoogleClientJson()}
                                               >
@@ -1165,20 +1194,54 @@ export function SettingsWindow() {
                                               >
                                                 获取 OAuth JSON
                                               </Button>
+                                              <Button
+                                                size="sm"
+                                                onClick={() => void handleImportFile(acc.config.id, 'import_google_oauth_json', true)}
+                                              >
+                                                导入 oauth_creds.json
+                                              </Button>
                                             </>
                                           )}
-                                          <Button
-                                            size="sm"
-                                            onClick={() => void handleImportFile(acc.config.id, 'import_google_oauth_json', true)}
-                                          >
-                                            导入 oauth_creds.json
-                                          </Button>
                                         </div>
                                         <div style={{ fontSize: 11, color: 'var(--text-tertiary)', lineHeight: 1.5 }}>
-                                          {isPrimaryGoogle
-                                            ? '若在 Antigravity 客户端中登录，应用会自动按邮箱识别并同步；切换其他邮箱后会保留上一个账号的缓存。'
-                                            : '本机 agy 同一时刻仅保存 1 个登录态。想让第 2、3、N 个 Google 账号同时在线实时监控 Antigravity：只需导入 1 次 Google Cloud 桌面端 client_secret.json，即可为每个账号独立浏览器登录；或在下方用网页桥接同时监控 Gemini App / 网页端。'}
+                                          {canDirectBrowserLogin
+                                            ? '支持同时添加任意多个 Google 账号（2 个、3 个或 10 个），互不顶号、不退出当前 Antigravity。点击后在浏览器选择该账号即可自动显示邮箱与 5h / 周度额度。'
+                                            : '未检测到本机 Antigravity (agy.exe)。安装 Antigravity 后可一键浏览器登录任意多个 Google 账号；也可手动导入 Google Cloud client_secret.json。'}
                                         </div>
+                                        {canDirectBrowserLogin && (
+                                          <details style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
+                                            <summary style={{ cursor: 'pointer', userSelect: 'none' }}>
+                                              高级：导入 OAuth JSON / 企业版凭据
+                                            </summary>
+                                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                                              <Button
+                                                size="sm"
+                                                icon={<KeyRound size={12} />}
+                                                onClick={() => void handleImportGoogleClientJson()}
+                                              >
+                                                导入 client_secret.json
+                                              </Button>
+                                              <Button
+                                                size="sm"
+                                                icon={<ExternalLink size={12} />}
+                                                onClick={() =>
+                                                  void handleOpenExternal(
+                                                    'https://console.cloud.google.com/apis/credentials',
+                                                    false,
+                                                  )
+                                                }
+                                              >
+                                                获取 OAuth JSON
+                                              </Button>
+                                              <Button
+                                                size="sm"
+                                                onClick={() => void handleImportFile(acc.config.id, 'import_google_oauth_json', true)}
+                                              >
+                                                导入 oauth_creds.json
+                                              </Button>
+                                            </div>
+                                          </details>
+                                        )}
                                       </>
                                     )}
                                   </div>
@@ -1944,7 +2007,7 @@ export function SettingsWindow() {
                   关于
                 </h1>
                 <div className="qg-inset-group" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div style={{ fontSize: 15, fontWeight: 680 }}>QuotaGlass v0.7.1</div>
+                  <div style={{ fontSize: 15, fontWeight: 680 }}>QuotaGlass v0.8.0</div>
                   <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.6 }}>
                     Windows 11 液态玻璃多 AI 额度监控悬浮组件，支持 24 类主流 AI 协议（含 Meta Muse Code、Cue / Manus、Poe、xAI API、ElevenLabs 等）与通用中转 / 自定义 JSON 接口，基于 Tauri 2、Rust、React 19、Motion 与 Glisse 构建，MIT 开源许可。所有凭证仅存储于 Windows 凭据管理器。
                   </p>

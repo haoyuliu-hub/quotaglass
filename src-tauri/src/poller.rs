@@ -61,7 +61,12 @@ pub fn resolve_agy_owner_google_id(
 
 pub fn find_primary_agy_google_id(accounts: &[AccountConfig]) -> Option<String> {
     let active_email = google_agy_cli::discover_agy_display_email();
-    resolve_agy_owner_google_id(accounts, active_email.as_deref())
+    let eligible: Vec<AccountConfig> = accounts
+        .iter()
+        .filter(|a| a.kind != AccountKind::Google || !secrets::has_agy_profile_secret(&a.id))
+        .cloned()
+        .collect();
+    resolve_agy_owner_google_id(&eligible, active_email.as_deref())
 }
 
 pub async fn fetch_single_account(
@@ -181,6 +186,7 @@ async fn fetch_google_account(
 ) -> (Vec<ServiceQuota>, Option<String>, Option<String>, bool, Option<String>) {
     let now = now_unix();
     let has_oauth = secrets::has_google_secret(&account.id);
+    let has_agy_profile = secrets::has_agy_profile_secret(&account.id);
 
     let cached_agy_fallback = |now_ts: i64| -> ServiceQuota {
         if let Some(prev) = cached_services
@@ -190,14 +196,14 @@ async fn fetch_google_account(
             let mut cached = prev.clone();
             cached.status = QuotaStatus::Cached;
             cached.status_reason = Some(
-                "本机 agy 当前已切换至其他账号（保留此账号上次同步缓存；切回或配置独立 OAuth 可实时刷新）".into(),
+                "本机 agy 当前已切换至其他账号（保留此账号上次同步缓存；点击「浏览器登录 Google 账号」可独立实时刷新）".into(),
             );
             cached
         } else {
             ServiceQuota::auth_required(
                 "antigravity",
                 "Antigravity",
-                "独立账号：导入 Google OAuth 客户端 JSON 可并发实时监控，或在 Antigravity 切至此邮箱同步",
+                "独立账号：点击「浏览器登录 Google 账号」即可独立并发监控，互不影响主账号",
                 now_ts,
             )
         }
@@ -205,10 +211,15 @@ async fn fetch_google_account(
 
     let (mut antigravity, gemini_cli, mut email, tier_label) = match account.agy_mode {
         AgyMode::LocalCli => {
-            let agy = if allow_local_agy {
-                google_agy_cli::fetch_via_agy_cli(settings.agy_path.as_deref(), None).await
+            let (agy, iso_email) = if has_agy_profile {
+                google_agy_cli::fetch_via_isolated_agy_profile(settings.agy_path.as_deref(), &account.id).await
+            } else if allow_local_agy {
+                (
+                    google_agy_cli::fetch_via_agy_cli(settings.agy_path.as_deref(), None).await,
+                    None,
+                )
             } else {
-                cached_agy_fallback(now)
+                (cached_agy_fallback(now), None)
             };
             let cli = if account.enable_legacy_gemini_cli && has_oauth {
                 let (_, c, _, _) = google_cloudcode::fetch_google_cloudcode_services(
@@ -226,7 +237,9 @@ async fn fetch_google_account(
                     now,
                 )
             };
-            let agy_email = if allow_local_agy && agy.status == QuotaStatus::Live {
+            let agy_email = if has_agy_profile {
+                iso_email
+            } else if allow_local_agy && agy.status == QuotaStatus::Live {
                 google_agy_cli::discover_agy_display_email()
             } else {
                 None
@@ -242,7 +255,30 @@ async fn fetch_google_account(
             .await
         }
         AgyMode::Auto => {
-            let (mut agy, cli, mut email, tier) = if has_oauth {
+            let (mut agy, cli, mut email, tier) = if has_agy_profile {
+                let (iso_agy, iso_email) = google_agy_cli::fetch_via_isolated_agy_profile(
+                    settings.agy_path.as_deref(),
+                    &account.id,
+                )
+                .await;
+                let cli_res = if account.enable_legacy_gemini_cli && has_oauth {
+                    let (_, c, _, _) = google_cloudcode::fetch_google_cloudcode_services(
+                        client,
+                        &account.id,
+                        settings.google_use_sandbox_fallback,
+                    )
+                    .await;
+                    c
+                } else {
+                    ServiceQuota::auth_required(
+                        "gemini_cli",
+                        "Legacy Gemini CLI（Workspace / 企业版）",
+                        "未授权：仅企业版 / Workspace 账号按需启用",
+                        now,
+                    )
+                };
+                (iso_agy, cli_res, iso_email.or_else(|| account.email.clone()), None)
+            } else if has_oauth {
                 google_cloudcode::fetch_google_cloudcode_services(
                     client,
                     &account.id,
@@ -255,7 +291,7 @@ async fn fetch_google_account(
                         ServiceQuota::auth_required(
                             "antigravity",
                             "Antigravity",
-                            "未授权：请在设置中完成登录或导入 OAuth JSON",
+                            "未授权：点击「浏览器登录 Google 账号」即可连接",
                             now,
                         )
                     } else {
@@ -271,7 +307,7 @@ async fn fetch_google_account(
                     None,
                 )
             };
-            if agy.status != QuotaStatus::Live && allow_local_agy {
+            if !has_agy_profile && agy.status != QuotaStatus::Live && allow_local_agy {
                 let cli_agy =
                     google_agy_cli::fetch_via_agy_cli(settings.agy_path.as_deref(), None).await;
                 if cli_agy.status == QuotaStatus::Live {
@@ -307,10 +343,11 @@ async fn fetch_google_account(
     }
 
     let connected = has_oauth
+        || has_agy_profile
         || matches!(services[0].status, QuotaStatus::Live | QuotaStatus::Cached)
         || matches!(services[1].status, QuotaStatus::Live | QuotaStatus::Cached);
 
-    let err_msg = if has_oauth && services[0].status == QuotaStatus::Error {
+    let err_msg = if (has_oauth || has_agy_profile) && services[0].status == QuotaStatus::Error {
         services[0].status_reason.clone()
     } else {
         None
@@ -367,7 +404,11 @@ pub fn load_cached_account_states(db: &Database) -> Vec<AccountState> {
             }
             let connected = match acc.kind {
                 AccountKind::OpenAi => secrets::has_openai_secret(&acc.id),
-                AccountKind::Google => secrets::has_google_secret(&acc.id) || !cached.is_empty(),
+                AccountKind::Google => {
+                    secrets::has_google_secret(&acc.id)
+                        || secrets::has_agy_profile_secret(&acc.id)
+                        || !cached.is_empty()
+                }
                 AccountKind::Claude => secrets::has_claude_secret(&acc.id),
                 AccountKind::Grok => secrets::has_api_key_secret("grok", &acc.id) || !cached.is_empty(),
                 other => other

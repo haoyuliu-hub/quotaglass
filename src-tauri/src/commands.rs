@@ -269,7 +269,12 @@ pub fn remove_account_credentials(
 ) -> Result<DashboardState, String> {
     match kind {
         AccountKind::OpenAi => secrets::delete_openai_secret(&account_id).map_err(|e| e.to_string())?,
-        AccountKind::Google => secrets::delete_google_secret(&account_id).map_err(|e| e.to_string())?,
+        AccountKind::Google => {
+            secrets::delete_google_secret(&account_id).map_err(|e| e.to_string())?;
+            secrets::delete_agy_profile_secret(&account_id).map_err(|e| e.to_string())?;
+            let state = app.state::<AppState>();
+            let _ = state.db.remove_snapshot(&account_id, "antigravity");
+        }
         AccountKind::Claude => secrets::delete_claude_secret(&account_id).map_err(|e| e.to_string())?,
         other => {
             if let Some(tag) = other.api_key_tag() {
@@ -421,14 +426,33 @@ pub async fn start_google_oauth_login(
     app: AppHandle,
     account_id: String,
 ) -> Result<DashboardState, String> {
-    let client = crate::providers::build_http_client();
-    let secret = google_cloudcode::run_google_oauth_pkce_login(&client, &account_id)
-        .await
-        .map_err(|e| e.to_string())?;
-    let state = app.state::<AppState>();
-    let _ = state
-        .db
-        .update_account_metadata(&account_id, secret.email.as_deref(), None);
+    let agy_path = {
+        let state = app.state::<AppState>();
+        let path = state.settings.lock().unwrap().agy_path.clone();
+        path
+    };
+
+    let discovered_email = if google_agy_cli::locate_agy_binary(agy_path.as_deref()).is_some() {
+        let secret = google_agy_cli::run_isolated_agy_login(agy_path.as_deref(), &account_id)
+            .await
+            .map_err(|e| e.to_string())?;
+        secret.email
+    } else if google_cloudcode::discover_google_oauth_client().is_some() {
+        let client = crate::providers::build_http_client();
+        let secret = google_cloudcode::run_google_oauth_pkce_login(&client, &account_id)
+            .await
+            .map_err(|e| e.to_string())?;
+        secret.email
+    } else {
+        return Err("未检测到 Antigravity (agy) 且未配置 Google OAuth 客户端 JSON；请安装 Antigravity 或在高级选项中导入 client_secret.json".into());
+    };
+
+    {
+        let state = app.state::<AppState>();
+        let _ = state
+            .db
+            .update_account_metadata(&account_id, discovered_email.as_deref(), None);
+    }
     refresh_account(app, account_id).await
 }
 

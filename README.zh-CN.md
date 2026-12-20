@@ -39,9 +39,10 @@
 市面上的大多数额度工具要么写死 2～3 个平台，要么仍沿用 2025 年的旧额度拆分方式。**QuotaGlass** 严格对齐 **2026 年末真实订阅架构**，并可从 **1 个账号无缝扩展到 10 个、20 个甚至更多**：
 
 - **不设账号数量上限** — 每个平台均可添加任意数量账号；收缩胶囊自动按最低剩余额度排序并展示 `+N` 溢出角标，展开面板提供平台筛选、搜索框（5+ 账号自动显现）与紧凑 / 详情视图切换。
-- **默认点击展开 + WatchOS 双环胶囊（v0.7.0）** — 默认点击展开（杜绝鼠标划过误触），彻底修复展开态 / 收缩态原生 Win32 拖动与回缩定位，新增 `Esc` / 点击外部自动收起与 **固定按钮**；移除胶囊右侧冗余单一百分比，采用动态宽度 + **双层同心圆环（外圈薄荷青 5h / 内圈翠绿周度）** 与展开头图例联动。
+- **一键无限多账号 Google Antigravity 并发监控（v0.8.0）** — 在 `Gemini 2`、`Gemini 3` 或任意新增账号中直接点击 **`浏览器登录 Google 账号`**，**无需 `client_secret.json` 或 Google Cloud 控制台**。每个账号使用独立隔离的 `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` 会话，凭据加密保存在 **Windows 凭据管理器**中，后台轮询时仅通过临时 RAII 目录静默执行 `agy usage --json`（绝不退出或覆盖当前主 Antigravity 登录态）。
+- **默认点击展开 + WatchOS 双环胶囊（v0.7.1）** — 默认点击展开（杜绝鼠标划过误触），彻底修复展开态 / 收缩态原生 Win32 拖动与回缩定位，新增 `Esc` / 点击外部自动收起与 **固定按钮**；移除胶囊右侧冗余单一百分比，采用动态宽度 + **双层同心圆环（外圈薄荷青 5h / 内圈翠绿周度）**、自动清理遗留默认空占位账号，并将默认磨砂不透明度提升至 `0.985` 消除背景鬼影。
 - **零预置默认账号与自然命名（v0.6.0）** — 首次安装绝不塞入演示账号，仅自动发现本机真实登录的工具；每个 AI 的首个账号不带数字（`ChatGPT`、`Gemini`、`Claude`、`Muse`），第 2 个起依次追加阿拉伯数字（`Gemini 2`、`Gemini 3`、`Gemini 10`）并自动补空位。
-- **多账号 Google Antigravity 与网页桥接修复（v0.6.0）** — 本机 `agy` 按活跃邮箱自动归属并保留其他账号的历史缓存；支持一键导入 Google Cloud `client_secret.json` 解锁无限账号并发实时 OAuth；修复 Chrome 吞掉 `chrome://extensions` 的问题，改为弹出并高亮 `extension` 文件夹、提供持久 3 步拖拽引导及实时 **`扩展已连通 ✓`** 心跳徽章。
+- **实时 Browser Bridge 与可选 OAuth 回退（v0.6.0）** — 修复 Chrome 吞掉 `chrome://extensions` 的问题，改为弹出并高亮 `extension` 文件夹、提供持久 3 步拖拽引导及实时 **`扩展已连通 ✓`** 心跳徽章；高级选项中仍保留可选 `client_secret.json` / `oauth_creds.json` 导入。
 - **内置 24 类 AI 协议 + 通用网关** — 涵盖订阅与编码（OpenAI、Google Gemini / Antigravity、Claude、Cursor、Grok Build/Bot、**Meta Muse Code**、**Cue / Manus**、GitHub Copilot）、国产平台（智谱 GLM / Z.ai、MiniMax、DeepSeek、Moonshot / Kimi & Kimi Code、硅基流动）、海外账单（OpenAI / Anthropic / Mistral / Perplexity / Together Org APIs、**xAI API Console**、**ElevenLabs**）以及 **OpenRouter / Poe / One-API & New-API 网关 / 自定义 HTTPS JSON**。
 - **Glisse 液态玻璃光学与微动效** — 基于 [`0kzh/glisse`](https://github.com/0kzh/glisse)（MIT）与 `motion/react`，配备 `layoutId` 液态玻璃滑动透镜标签、`ResizeObserver` 实测高度平滑展开抽屉（`bounce: 0`）、边缘羽化滚动遮罩、`0.96` 统一按压回弹及完整的 `prefers-reduced-motion` 无障碍支持。
 - **真实可信，零伪造数据** — 每项服务明确标注来源（`官方接口`、`agy CLI`、`浏览器桥接`、`缓存`、`未授权` 或 `暂不可获取`）；余额型接口只显示真实货币金额（如 `¥42.50`、`$17.50`），绝不编造百分比。
@@ -127,7 +128,7 @@ flowchart LR
 ## 快速开始
 
 ### 安装使用（Windows 10 / 11 x64）
-前往 [Releases](https://github.com/haoyuliu-hub/quotaglass/releases) 下载 `QuotaGlass_0.7.0_x64-setup.exe`（NSIS，推荐）或 `QuotaGlass_0.7.0_x64_en-US.msi`。
+前往 [Releases](https://github.com/haoyuliu-hub/quotaglass/releases) 下载 `QuotaGlass_0.8.0_x64-setup.exe`（NSIS，推荐）或 `QuotaGlass_0.8.0_x64_en-US.msi`。
 
 首次启动会自动**只读导入**本机 `~/.codex/auth.json`（如存在）到 Windows 凭据管理器，不会修改原文件；其余所有平台与多账号均可在 **设置 → 账号管理** 中自由添加。
 

@@ -5,13 +5,446 @@ use crate::models::{
     now_unix, ModelQuota, QuotaProvenance, QuotaStatus, QuotaWindow, ServiceQuota,
 };
 use crate::providers::parse_rfc3339_to_unix;
+use crate::secrets::{self, AgyProfileSecret};
+use anyhow::{anyhow, Result};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::process::Command;
+use tokio::sync::Semaphore;
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+const DEFAULT_TOKEN_FILENAME: &str = "antigravity-oauth-token";
+static AGY_CLI_SEMAPHORE: Semaphore = Semaphore::const_new(3);
+
+struct TempDirGuard(PathBuf);
+
+impl TempDirGuard {
+    fn create(prefix: &str) -> std::io::Result<Self> {
+        let dir = std::env::temp_dir().join(format!("{prefix}-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir)?;
+        Ok(Self(dir))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn prepare_isolated_dirs(home: &Path) -> std::io::Result<PathBuf> {
+    let cli_dir = home.join(".gemini").join("antigravity-cli");
+    std::fs::create_dir_all(&cli_dir)?;
+    std::fs::create_dir_all(home.join("AppData").join("Roaming"))?;
+    std::fs::create_dir_all(home.join("AppData").join("Local"))?;
+    std::fs::create_dir_all(home.join(".config"))?;
+    Ok(cli_dir)
+}
+
+fn apply_isolated_agy_env(cmd: &mut Command, home: &Path, headless: bool) {
+    cmd.current_dir(home)
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .env("GEMINI_HOME", home.join(".gemini"))
+        .env("APPDATA", home.join("AppData").join("Roaming"))
+        .env("LOCALAPPDATA", home.join("AppData").join("Local"))
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("TMP", home)
+        .env("TEMP", home)
+        .env("TMPDIR", home)
+        .env("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1")
+        .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
+        .env_remove("GEMINI_API_KEY")
+        .env_remove("GOOGLE_API_KEY")
+        .env_remove("GOOGLE_APPLICATION_CREDENTIALS")
+        .env_remove("AGY_ADC_AUTH")
+        .env_remove("GOOGLE_GEMINI_BASE_URL")
+        .env_remove("CLOUD_CODE_URL");
+
+    if headless {
+        cmd.env("AGY_CLI_NONINTERACTIVE_HEADLESS", "1");
+    }
+
+    #[cfg(windows)]
+    {
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+}
+
+fn redact_diagnostic(raw: &str) -> String {
+    let mut out = Vec::new();
+    for tok in raw.split_whitespace() {
+        if tok.starts_with("ya29.")
+            || tok.starts_with("1//")
+            || tok.starts_with("eyJ")
+            || tok.len() > 80
+        {
+            out.push("[REDACTED]");
+        } else {
+            out.push(tok);
+        }
+    }
+    out.join(" ").chars().take(180).collect()
+}
+
+pub fn parse_agy_login_status_email(raw: &str) -> Option<String> {
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        let rest = trimmed
+            .strip_prefix("Signed in as ")
+            .or_else(|| trimmed.strip_prefix("signed in as "))?;
+        let candidate = rest
+            .split_whitespace()
+            .next()?
+            .trim_matches(|c: char| matches!(c, '(' | ')' | '"' | '\'' | ',' | ';' | '.'));
+        if candidate.contains('@') && candidate.len() >= 5 {
+            return Some(candidate.to_string());
+        }
+    }
+    None
+}
+
+pub fn extract_email_from_agy_token_json(raw: &str) -> Option<String> {
+    let val: serde_json::Value = serde_json::from_str(raw).ok()?;
+    for key in ["id_token_email", "email"] {
+        if let Some(em) = val
+            .get(key)
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| s.contains('@') && !s.is_empty())
+        {
+            return Some(em.to_string());
+        }
+    }
+    let id_token = val
+        .get("id_token")
+        .or_else(|| val.get("token").and_then(|t| t.get("id_token")))
+        .and_then(|v| v.as_str())?;
+    secrets::decode_jwt_claims(id_token)
+        .email
+        .filter(|s| s.contains('@') && !s.is_empty())
+}
+
+fn looks_like_token_json(raw: &str) -> bool {
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return false;
+    };
+    let has_keys = |obj: &serde_json::Value| {
+        obj.get("access_token").and_then(|v| v.as_str()).is_some()
+            || obj.get("refresh_token").and_then(|v| v.as_str()).is_some()
+    };
+    has_keys(&val) || val.get("token").map(has_keys).unwrap_or(false)
+}
+
+fn find_agy_token_file(profile_dir: &Path) -> Option<(String, String)> {
+    let primary = profile_dir.join(DEFAULT_TOKEN_FILENAME);
+    if primary.is_file() {
+        if let Ok(content) = std::fs::read_to_string(&primary) {
+            if looks_like_token_json(&content) {
+                return Some((DEFAULT_TOKEN_FILENAME.to_string(), content));
+            }
+        }
+    }
+    let entries = std::fs::read_dir(profile_dir).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.ends_with(".log")
+            || name == "installation_id"
+            || name.contains(".db")
+            || name.ends_with(".pb")
+            || name.ends_with(".pbtxt")
+        {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if meta.len() == 0 || meta.len() > 256 * 1024 {
+            continue;
+        }
+        if let Ok(content) = std::fs::read_to_string(&path) {
+            if looks_like_token_json(&content) {
+                return Some((name, content));
+            }
+        }
+    }
+    None
+}
+
+/// Opens the official browser sign-in flow using an isolated temporary profile home and
+/// `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`, never touching the user's global Antigravity session.
+/// Stores the resulting token JSON encrypted inside Windows Credential Manager.
+pub async fn run_isolated_agy_login(
+    agy_path: Option<&str>,
+    account_id: &str,
+) -> Result<AgyProfileSecret> {
+    let bin = locate_agy_binary(agy_path)
+        .ok_or_else(|| anyhow!("未检测到官方 agy.exe，请先安装 Antigravity 或在设置中指定路径"))?;
+    let guard = TempDirGuard::create("qg-agy-login")
+        .map_err(|e| anyhow!("创建临时隔离目录失败: {e}"))?;
+    let cli_dir = prepare_isolated_dirs(guard.path())
+        .map_err(|e| anyhow!("初始化临时隔离目录失败: {e}"))?;
+    let installation_id = uuid::Uuid::new_v4().to_string();
+    std::fs::write(cli_dir.join("installation_id"), &installation_id)
+        .map_err(|e| anyhow!("写入临时 installation_id 失败: {e}"))?;
+
+    let mut login_cmd = Command::new(&bin);
+    login_cmd
+        .arg("login")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    apply_isolated_agy_env(&mut login_cmd, guard.path(), false);
+
+    let output = tokio::time::timeout(Duration::from_secs(180), login_cmd.output())
+        .await
+        .map_err(|_| anyhow!("Google 浏览器登录超时（180 秒），请重试"))?
+        .map_err(|e| anyhow!("启动 agy login 失败: {e}"))?;
+
+    if !output.status.success() {
+        let stderr = redact_diagnostic(&String::from_utf8_lossy(&output.stderr));
+        let stdout = redact_diagnostic(&String::from_utf8_lossy(&output.stdout));
+        let detail = if !stderr.is_empty() { stderr } else { stdout };
+        return Err(anyhow!(
+            "Google 登录未完成 (exit {:?}){}",
+            output.status.code(),
+            if detail.is_empty() {
+                String::new()
+            } else {
+                format!(": {detail}")
+            }
+        ));
+    }
+
+    let (token_filename, token_json) = find_agy_token_file(&cli_dir)
+        .ok_or_else(|| anyhow!("浏览器授权已返回，但隔离目录中未找到 agy 登录凭据文件"))?;
+
+    let mut status_cmd = Command::new(&bin);
+    status_cmd
+        .args(["login", "--status"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    apply_isolated_agy_env(&mut status_cmd, guard.path(), true);
+
+    let email = tokio::time::timeout(Duration::from_secs(10), status_cmd.output())
+        .await
+        .ok()
+        .and_then(|r| r.ok())
+        .and_then(|o| {
+            let stdout = String::from_utf8_lossy(&o.stdout);
+            parse_agy_login_status_email(&stdout)
+        })
+        .or_else(|| extract_email_from_agy_token_json(&token_json));
+
+    let secret = AgyProfileSecret {
+        token_filename,
+        token_json,
+        installation_id,
+        email,
+    };
+    secrets::save_agy_profile_secret(account_id, &secret)?;
+    Ok(secret)
+}
+
+/// Polls an isolated per-account `agy` profile completely headlessly using an ephemeral temp dir
+/// that is deleted immediately on drop, persisting any refreshed token back to Windows Credential Manager.
+pub async fn fetch_via_isolated_agy_profile(
+    agy_path: Option<&str>,
+    account_id: &str,
+) -> (ServiceQuota, Option<String>) {
+    let now = now_unix();
+    let secret = match secrets::load_agy_profile_secret(account_id) {
+        Ok(Some(s)) => s,
+        Ok(None) => {
+            return (
+                ServiceQuota::auth_required(
+                    "antigravity",
+                    "Antigravity",
+                    "独立账号：点击「浏览器登录 Google 账号」即可并发实时监控",
+                    now,
+                ),
+                None,
+            );
+        }
+        Err(e) => {
+            return (
+                ServiceQuota::error(
+                    "antigravity",
+                    "Antigravity",
+                    format!("读取独立 Antigravity 凭据失败: {e}"),
+                    now,
+                ),
+                None,
+            );
+        }
+    };
+
+    let Some(bin) = locate_agy_binary(agy_path) else {
+        return (
+            ServiceQuota::unavailable(
+                "antigravity",
+                "Antigravity",
+                "未检测到官方 agy CLI，请在设置中指定 agy.exe 路径",
+                now,
+            ),
+            secret.email,
+        );
+    };
+
+    let Ok(_permit) = AGY_CLI_SEMAPHORE.acquire().await else {
+        return (
+            ServiceQuota::error("antigravity", "Antigravity", "并发限流器异常", now),
+            secret.email,
+        );
+    };
+
+    let guard = match TempDirGuard::create("qg-agy-poll") {
+        Ok(g) => g,
+        Err(e) => {
+            return (
+                ServiceQuota::error(
+                    "antigravity",
+                    "Antigravity",
+                    format!("创建临时运行目录失败: {e}"),
+                    now,
+                ),
+                secret.email,
+            );
+        }
+    };
+    let cli_dir = match prepare_isolated_dirs(guard.path()) {
+        Ok(d) => d,
+        Err(e) => {
+            return (
+                ServiceQuota::error(
+                    "antigravity",
+                    "Antigravity",
+                    format!("初始化临时运行目录失败: {e}"),
+                    now,
+                ),
+                secret.email,
+            );
+        }
+    };
+    let token_path = cli_dir.join(&secret.token_filename);
+    if let Err(e) = std::fs::write(cli_dir.join("installation_id"), &secret.installation_id)
+        .and_then(|_| std::fs::write(&token_path, &secret.token_json))
+    {
+        return (
+            ServiceQuota::error(
+                "antigravity",
+                "Antigravity",
+                format!("写入临时会话失败: {e}"),
+                now,
+            ),
+            secret.email,
+        );
+    }
+
+    let mut cmd = Command::new(&bin);
+    cmd.args(["usage", "--json"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    apply_isolated_agy_env(&mut cmd, guard.path(), true);
+
+    let output = match tokio::time::timeout(Duration::from_secs(25), cmd.output()).await {
+        Ok(Ok(out)) => out,
+        Ok(Err(e)) => {
+            return (
+                ServiceQuota::error(
+                    "antigravity",
+                    "Antigravity",
+                    format!("启动独立 agy CLI 失败: {e}"),
+                    now,
+                ),
+                secret.email,
+            );
+        }
+        Err(_) => {
+            return (
+                ServiceQuota::error(
+                    "antigravity",
+                    "Antigravity",
+                    "独立 agy usage --json 执行超时（25s）",
+                    now,
+                ),
+                secret.email,
+            );
+        }
+    };
+
+    // Persist rotated/refreshed token back into Windows Credential Manager before TempDirGuard drops.
+    let mut active_email = secret.email.clone();
+    if let Ok(updated_raw) = std::fs::read_to_string(&token_path) {
+        if updated_raw != secret.token_json && looks_like_token_json(&updated_raw) {
+            let refreshed_email =
+                extract_email_from_agy_token_json(&updated_raw).or_else(|| active_email.clone());
+            let updated_secret = AgyProfileSecret {
+                token_filename: secret.token_filename.clone(),
+                token_json: updated_raw,
+                installation_id: secret.installation_id.clone(),
+                email: refreshed_email.clone(),
+            };
+            if secrets::save_agy_profile_secret(account_id, &updated_secret).is_ok() {
+                active_email = refreshed_email;
+            }
+        }
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if !output.status.success() {
+        let lower = format!("{stdout}\n{stderr}").to_ascii_lowercase();
+        if lower.contains("not signed in")
+            || lower.contains("sign in")
+            || lower.contains("invalid_grant")
+            || lower.contains("login")
+        {
+            return (
+                ServiceQuota::auth_required(
+                    "antigravity",
+                    "Antigravity",
+                    "独立 Google 登录已过期，请重新点击「浏览器登录」",
+                    now,
+                ),
+                active_email,
+            );
+        }
+        return (
+            ServiceQuota::error(
+                "antigravity",
+                "Antigravity",
+                format!(
+                    "独立 agy usage 失败 (exit {:?}): {}",
+                    output.status.code(),
+                    redact_diagnostic(&stderr)
+                ),
+                now,
+            ),
+            active_email,
+        );
+    }
+
+    let sq = parse_agy_usage_json(&stdout, now)
+        .unwrap_or_else(|e| ServiceQuota::error("antigravity", "Antigravity", e, now));
+    (sq, active_email)
+}
 
 pub fn locate_agy_binary(configured: Option<&str>) -> Option<PathBuf> {
     if let Some(p) = configured.map(str::trim).filter(|s| !s.is_empty()) {
@@ -292,5 +725,60 @@ mod tests {
         assert!((sq.windows[0].remaining_percent - 85.0).abs() < 0.1);
         assert_eq!(sq.windows[0].window_seconds, Some(18_000));
         assert_eq!(sq.windows[1].window_seconds, Some(604_800));
+    }
+
+    #[test]
+    fn parses_agy_login_status_email() {
+        assert_eq!(
+            parse_agy_login_status_email("Signed in as alice@gmail.com (Google OAuth).\n").as_deref(),
+            Some("alice@gmail.com")
+        );
+        assert_eq!(parse_agy_login_status_email("Error: not signed in"), None);
+    }
+
+    #[test]
+    fn extracts_email_from_agy_token_json() {
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        use base64::Engine;
+
+        let direct = r#"{"id_token_email":"second@example.com","token":{"access_token":"a","refresh_token":"r"}}"#;
+        assert_eq!(
+            extract_email_from_agy_token_json(direct).as_deref(),
+            Some("second@example.com")
+        );
+
+        let payload = URL_SAFE_NO_PAD.encode(r#"{"email":"jwt@example.com"}"#);
+        let jwt = format!("hdr.{payload}.sig");
+        let nested = serde_json::json!({
+            "token": { "access_token": "a", "id_token": jwt }
+        })
+        .to_string();
+        assert_eq!(
+            extract_email_from_agy_token_json(&nested).as_deref(),
+            Some("jwt@example.com")
+        );
+    }
+
+    #[test]
+    fn finds_token_file_by_default_name_and_json_fallback() {
+        let dir = TempDirGuard::create("qg-tok-test").unwrap();
+        std::fs::write(dir.path().join("installation_id"), "uuid-1").unwrap();
+        std::fs::write(dir.path().join("cli.log"), "access_token log noise").unwrap();
+        std::fs::write(
+            dir.path().join("custom-session.json"),
+            r#"{"token":{"access_token":"abc","refresh_token":"def"}}"#,
+        )
+        .unwrap();
+        let (name, raw) = find_agy_token_file(dir.path()).unwrap();
+        assert_eq!(name, "custom-session.json");
+        assert!(looks_like_token_json(&raw));
+
+        std::fs::write(
+            dir.path().join(DEFAULT_TOKEN_FILENAME),
+            r#"{"access_token":"primary","refresh_token":"r"}"#,
+        )
+        .unwrap();
+        let (name2, _) = find_agy_token_file(dir.path()).unwrap();
+        assert_eq!(name2, DEFAULT_TOKEN_FILENAME);
     }
 }

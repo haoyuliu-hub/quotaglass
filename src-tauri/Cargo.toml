@@ -1,6 +1,6 @@
 [package]
 name = "ai-quota-island"
-version = "0.7.1"
+version = "0.8.0"
 description = "Windows 11 Liquid Glass Dynamic Island monitor for unlimited multi-AI quotas"
 authors = ["haoyuliu-hub", "QuotaGlass contributors"]
 license = "MIT"
