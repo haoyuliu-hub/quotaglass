@@ -43,6 +43,20 @@ interface ExpandedIslandProps {
   onPointerDownDrag: (e: React.PointerEvent) => void;
 }
 
+function shortServiceName(name: string): string {
+  const cleaned = name.replace(/[（(][^）)]*[）)]/g, '').trim();
+  return cleaned || name;
+}
+
+function shouldShowPlanPill(label: string, planLabel: string | null): boolean {
+  if (!planLabel) return false;
+  return !label.toLowerCase().includes(planLabel.toLowerCase());
+}
+
+function isAccountActive(account: AccountState): boolean {
+  return account.connected || account.lowest_remaining != null || Boolean(account.balance_display);
+}
+
 export function ExpandedIsland({
   dashboard,
   onRefresh,
@@ -54,6 +68,7 @@ export function ExpandedIsland({
   const [searchQuery, setSearchQuery] = useState('');
   const [compact, setCompact] = useState(dashboard.settings.compact_default);
   const [expandedModels, setExpandedModels] = useState<Record<string, boolean>>({});
+  const [expandedPending, setExpandedPending] = useState<Record<string, boolean>>({});
   const nowUnix = useNowUnix(true);
 
   const activeProviders = useMemo(() => {
@@ -69,8 +84,22 @@ export function ExpandedIsland({
     [dashboard.accounts, providerFilter, searchQuery],
   );
 
+  const connectedAccounts = useMemo(
+    () => visibleAccounts.filter(isAccountActive),
+    [visibleAccounts],
+  );
+
+  const pendingAccounts = useMemo(
+    () => visibleAccounts.filter((acc) => !isAccountActive(acc)),
+    [visibleAccounts],
+  );
+
   const toggleModelDrawer = (key: string) => {
     setExpandedModels((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const togglePendingDetail = (id: string) => {
+    setExpandedPending((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
   return (
@@ -79,7 +108,7 @@ export function ExpandedIsland({
       initial={{ opacity: 0, scale: 0.98 }}
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.98 }}
-      transition={{ type: 'spring', duration: 0.36, bounce: 0 }}
+      transition={{ type: 'spring', duration: 0.34, bounce: 0 }}
       style={{ width: '100%', height: '100%' }}
     >
       <Glass
@@ -87,7 +116,7 @@ export function ExpandedIsland({
         style={{
           width: '100%',
           height: '100%',
-          borderRadius: 26,
+          borderRadius: 24,
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',
@@ -103,7 +132,7 @@ export function ExpandedIsland({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            padding: '13px 14px 9px',
+            padding: '13px 14px 10px',
             borderBottom: '1px solid var(--glass-border-subtle)',
             cursor: 'grab',
           }}
@@ -112,42 +141,40 @@ export function ExpandedIsland({
             <span style={{ fontSize: 13.5, fontWeight: 680, letterSpacing: '-0.02em' }}>
               QuotaGlass
             </span>
-            <span
-              className="tabular-nums"
-              style={{
-                fontSize: 10,
-                padding: '1px 6px',
-                borderRadius: 999,
-                background: 'var(--glass-surface)',
-                color: 'var(--text-tertiary)',
-              }}
-            >
-              {dashboard.accounts.length} 账号
-            </span>
             {dashboard.is_offline && (
               <span
-                className="badge-warn"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10, padding: '1px 6px', borderRadius: 999 }}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 3,
+                  fontSize: 10.5,
+                  color: 'var(--quota-warn)',
+                }}
               >
                 <WifiOff size={10} /> 离线
               </span>
             )}
             {dashboard.settings.click_through && (
               <span
-                className="badge-warn"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10, padding: '1px 6px', borderRadius: 999 }}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 3,
+                  fontSize: 10.5,
+                  color: 'var(--quota-warn)',
+                }}
               >
                 <Lock size={10} /> 穿透
               </span>
             )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-            <span className="tabular-nums" style={{ fontSize: 10.5, color: 'var(--text-tertiary)', marginRight: 3 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+            <span className="tabular-nums" style={{ fontSize: 10.5, color: 'var(--text-tertiary)', marginRight: 5 }}>
               {formatRelativeTime(dashboard.last_global_refresh, nowUnix)}
             </span>
             <motion.button
-              whileTap={{ scale: 0.96 }}
+              whileTap={{ scale: 0.94 }}
               type="button"
               className="glass-icon-btn"
               onClick={(e) => {
@@ -160,7 +187,7 @@ export function ExpandedIsland({
               <Plus size={13.5} />
             </motion.button>
             <motion.button
-              whileTap={{ scale: 0.96 }}
+              whileTap={{ scale: 0.94 }}
               type="button"
               className="glass-icon-btn"
               onClick={(e) => {
@@ -174,27 +201,27 @@ export function ExpandedIsland({
               <RefreshCw size={12.5} className={dashboard.is_refreshing ? 'spin-slow' : ''} />
             </motion.button>
             <motion.button
-              whileTap={{ scale: 0.96 }}
+              whileTap={{ scale: 0.94 }}
               type="button"
               className="glass-icon-btn"
               onClick={(e) => {
                 e.stopPropagation();
                 onOpenSettings();
               }}
-              title="账号与设置"
+              title="设置"
               aria-label="打开账号与设置"
             >
               <Settings size={12.5} />
             </motion.button>
             <motion.button
-              whileTap={{ scale: 0.96 }}
+              whileTap={{ scale: 0.94 }}
               type="button"
               className="glass-icon-btn"
               onClick={(e) => {
                 e.stopPropagation();
                 onCollapse();
               }}
-              title="收起悬浮岛"
+              title="收起"
               aria-label="收起悬浮岛"
             >
               <Minimize2 size={12.5} />
@@ -202,7 +229,7 @@ export function ExpandedIsland({
           </div>
         </header>
 
-        {/* Provider category tabs + compact toggle */}
+        {/* Provider filter strip */}
         <div
           style={{
             display: 'flex',
@@ -220,7 +247,10 @@ export function ExpandedIsland({
               data-active={providerFilter === 'all'}
               onClick={() => setProviderFilter('all')}
             >
-              全部 ({dashboard.accounts.length})
+              全部
+              <span className="tabular-nums" style={{ fontSize: 10, color: 'var(--text-tertiary)' }}>
+                {dashboard.accounts.length}
+              </span>
             </button>
             {activeProviders.map(([kind, count]) => (
               <button
@@ -254,14 +284,14 @@ export function ExpandedIsland({
           </button>
         </div>
 
-        {/* Search input automatically surfaced when managing 5+ accounts */}
+        {/* Search input surfaced automatically for 5+ accounts */}
         {dashboard.accounts.length >= 5 && (
-          <div style={{ padding: '7px 12px 0', position: 'relative' }}>
+          <div style={{ padding: '8px 14px 0', position: 'relative' }}>
             <Search
               size={12}
               style={{
                 position: 'absolute',
-                left: 22,
+                left: 24,
                 top: '50%',
                 transform: 'translateY(-15%)',
                 color: 'var(--text-tertiary)',
@@ -273,44 +303,79 @@ export function ExpandedIsland({
               className="qg-input"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="搜索账号名、邮箱或平台..."
+              placeholder="搜索账号名或邮箱..."
               aria-label="搜索账号"
               style={{ width: '100%', paddingLeft: 28, paddingTop: 5, paddingBottom: 5, fontSize: 11.5 }}
             />
           </div>
         )}
 
-        {/* Unlimited accounts scrollable feed */}
+        {/* Airy scrollable account feed (no nested boxes) */}
         <div
           className="island-scroll"
           style={{
             flex: 1,
-            padding: '10px 13px 13px',
+            padding: '14px 16px 16px',
             display: 'flex',
             flexDirection: 'column',
-            gap: compact ? 6 : 11,
+            gap: compact ? 8 : 16,
           }}
         >
           {visibleAccounts.length === 0 ? (
-            <div style={{ padding: '28px 12px', textAlign: 'center', fontSize: 12, color: 'var(--text-tertiary)' }}>
-              没有匹配的账号。点击右上角 + 添加任意数量账号。
+            <div style={{ padding: '36px 12px', textAlign: 'center', fontSize: 12, color: 'var(--text-tertiary)' }}>
+              没有匹配的账号
+            </div>
+          ) : compact ? (
+            <div className="qg-inset-group">
+              {visibleAccounts.map((acc, idx) => (
+                <div key={acc.config.id}>
+                  {idx > 0 && <div className="qg-inset-divider" />}
+                  <CompactAccountRow account={acc} onOpenSettings={onOpenSettings} />
+                </div>
+              ))}
             </div>
           ) : (
-            visibleAccounts.map((acc, idx) =>
-              compact ? (
-                <CompactAccountRow key={acc.config.id} account={acc} onOpenSettings={onOpenSettings} />
-              ) : (
-                <AccountSection
+            <>
+              {connectedAccounts.map((acc, idx) => (
+                <ActiveAccountSection
                   key={acc.config.id}
                   account={acc}
                   nowUnix={nowUnix}
-                  showDivider={idx < visibleAccounts.length - 1}
+                  showDivider={idx < connectedAccounts.length - 1}
                   expandedModels={expandedModels}
                   onToggleModel={toggleModelDrawer}
-                  onOpenSettings={onOpenSettings}
                 />
-              ),
-            )
+              ))}
+
+              {pendingAccounts.length > 0 && (
+                <div style={{ marginTop: connectedAccounts.length > 0 ? 4 : 0 }}>
+                  <div
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 560,
+                      color: 'var(--text-tertiary)',
+                      margin: '0 0 7px 4px',
+                      letterSpacing: '0.01em',
+                    }}
+                  >
+                    待连接
+                  </div>
+                  <div className="qg-inset-group">
+                    {pendingAccounts.map((acc, idx) => (
+                      <div key={acc.config.id}>
+                        {idx > 0 && <div className="qg-inset-divider" style={{ marginLeft: 46 }} />}
+                        <PendingAccountRow
+                          account={acc}
+                          expanded={Boolean(expandedPending[acc.config.id])}
+                          onToggle={() => togglePendingDetail(acc.config.id)}
+                          onOpenSettings={onOpenSettings}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </div>
       </Glass>
@@ -338,22 +403,19 @@ function CompactAccountRow({
         alignItems: 'center',
         justifyContent: 'space-between',
         gap: 8,
-        padding: '7px 10px',
-        borderRadius: 12,
-        background: 'var(--glass-surface)',
-        border: '1px solid var(--glass-border-subtle)',
+        padding: '10px 13px',
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
         <span style={{ color: meta.accent, display: 'flex', flexShrink: 0 }}>
-          <ProviderGlyph kind={account.config.kind} size={13} />
+          <ProviderGlyph kind={account.config.kind} size={13.5} />
         </span>
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <div style={{ fontSize: 12.5, fontWeight: 580, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {account.config.label}
           </div>
           <div style={{ fontSize: 10.5, color: 'var(--text-tertiary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {account.config.email ?? (account.connected ? meta.name : '未授权')}
+            {account.config.email ?? (account.connected ? meta.name : '未连接')}
           </div>
         </div>
       </div>
@@ -361,23 +423,18 @@ function CompactAccountRow({
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
         {account.lowest_remaining != null ? (
           <>
-            <QuotaRing percent={account.lowest_remaining} status="live" size={18} strokeWidth={2.3} />
-            <span className={`tabular-nums tone-${tone}`} style={{ fontSize: 12, fontWeight: 650, minWidth: 32, textAlign: 'right' }}>
+            <QuotaRing percent={account.lowest_remaining} status="live" size={18} strokeWidth={2.4} />
+            <span className={`tabular-nums tone-${tone}`} style={{ fontSize: 12.5, fontWeight: 650, minWidth: 32, textAlign: 'right' }}>
               {metric}
             </span>
           </>
         ) : account.balance_display ? (
-          <span className="tabular-nums tone-ok" style={{ fontSize: 12, fontWeight: 650 }}>
+          <span className="tabular-nums tone-ok" style={{ fontSize: 12.5, fontWeight: 650 }}>
             {account.balance_display}
           </span>
         ) : (
-          <button
-            type="button"
-            className="glass-tab"
-            onClick={onOpenSettings}
-            style={{ border: '1px solid var(--glass-border)', padding: '2px 7px', fontSize: 10.5 }}
-          >
-            配置
+          <button type="button" className="qg-link-btn" onClick={onOpenSettings}>
+            去配置 ›
           </button>
         )}
       </div>
@@ -385,122 +442,102 @@ function CompactAccountRow({
   );
 }
 
-interface AccountSectionProps {
-  account: AccountState;
-  nowUnix: number;
-  showDivider: boolean;
-  expandedModels: Record<string, boolean>;
-  onToggleModel: (key: string) => void;
-  onOpenSettings: () => void;
-}
-
-function AccountSection({
+function ActiveAccountSection({
   account,
   nowUnix,
   showDivider,
   expandedModels,
   onToggleModel,
-  onOpenSettings,
-}: AccountSectionProps) {
+}: {
+  account: AccountState;
+  nowUnix: number;
+  showDivider: boolean;
+  expandedModels: Record<string, boolean>;
+  onToggleModel: (key: string) => void;
+}) {
   const meta = PROVIDER_META[account.config.kind];
+  const showPlan = shouldShowPlanPill(account.config.label, account.config.plan_label);
 
   return (
     <section
       style={{
         display: 'flex',
         flexDirection: 'column',
-        gap: 8,
-        paddingBottom: showDivider ? 11 : 2,
-        borderBottom: showDivider ? '1px solid var(--glass-border-subtle)' : 'none',
+        gap: 12,
+        paddingBottom: showDivider ? 16 : 2,
+        borderBottom: showDivider ? '0.5px solid var(--glass-border-subtle)' : 'none',
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+      {/* Account header — borderless & calm */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
           <span
             style={{
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
-              width: 24,
-              height: 24,
-              borderRadius: 8,
+              width: 30,
+              height: 30,
+              borderRadius: 9,
               background: 'var(--glass-surface)',
-              border: '1px solid var(--glass-border-subtle)',
               color: meta.accent,
               flexShrink: 0,
             }}
           >
-            <ProviderGlyph kind={account.config.kind} size={13} />
+            <ProviderGlyph kind={account.config.kind} size={15} />
           </span>
           <div style={{ minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-              <span style={{ fontSize: 12.5, fontWeight: 630 }}>{account.config.label}</span>
-              {account.config.plan_label && (
-                <span
-                  style={{
-                    fontSize: 10,
-                    color: 'var(--text-tertiary)',
-                    background: 'var(--glass-surface)',
-                    padding: '1px 6px',
-                    borderRadius: 999,
-                  }}
-                >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ fontSize: 13.5, fontWeight: 640, letterSpacing: '-0.015em' }}>
+                {account.config.label}
+              </span>
+              {showPlan && (
+                <span style={{ fontSize: 10.5, color: 'var(--text-tertiary)' }}>
                   {account.config.plan_label}
                 </span>
               )}
             </div>
             <div
               style={{
-                fontSize: 10.5,
+                fontSize: 11,
                 color: 'var(--text-tertiary)',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
               }}
             >
-              {account.config.email ?? (account.connected ? `${meta.name} 已连接` : '尚未授权')}
-              {(account.config.kind === 'google' || account.config.kind === 'grok') &&
-              account.config.google_browser_slot != null
-                ? ` · 网页槽位 /u/${account.config.google_browser_slot}`
-                : ''}
+              {account.config.email ?? meta.name}
             </div>
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexShrink: 0 }}>
           {account.lowest_remaining != null ? (
             <>
-              <QuotaRing percent={account.lowest_remaining} status="live" size={23} strokeWidth={2.5} />
+              <QuotaRing percent={account.lowest_remaining} status="live" size={26} strokeWidth={2.7} />
               <span
                 className={`tabular-nums tone-${quotaTone(account.lowest_remaining, 'live')}`}
-                style={{ fontSize: 12.5, fontWeight: 660 }}
+                style={{ fontSize: 14.5, fontWeight: 680, letterSpacing: '-0.02em' }}
               >
                 {formatPercent(account.lowest_remaining)}
               </span>
             </>
           ) : account.balance_display ? (
-            <span className="tabular-nums tone-ok" style={{ fontSize: 13, fontWeight: 680 }}>
+            <span className="tabular-nums tone-ok" style={{ fontSize: 14, fontWeight: 680 }}>
               {account.balance_display}
             </span>
-          ) : (
-            <button
-              type="button"
-              className="glass-tab"
-              onClick={onOpenSettings}
-              style={{ border: '1px solid var(--glass-border)', padding: '3px 8px', fontSize: 10.5 }}
-            >
-              去配置
-            </button>
-          )}
+          ) : null}
         </div>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        {account.services.map((svc) => (
-          <ServiceRow
+      {/* Services rendered directly with whitespace & subtle hairline — no box-in-box */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {account.services.map((svc, idx) => (
+          <ServiceSection
             key={`${account.config.id}:${svc.service_id}`}
             service={svc}
             nowUnix={nowUnix}
+            showDivider={idx > 0}
             modelsOpen={Boolean(expandedModels[`${account.config.id}:${svc.service_id}`])}
             onToggleModels={() => onToggleModel(`${account.config.id}:${svc.service_id}`)}
           />
@@ -510,38 +547,145 @@ function AccountSection({
   );
 }
 
-function ServiceRow({
+function PendingAccountRow({
+  account,
+  expanded,
+  onToggle,
+  onOpenSettings,
+}: {
+  account: AccountState;
+  expanded: boolean;
+  onToggle: () => void;
+  onOpenSettings: () => void;
+}) {
+  const meta = PROVIDER_META[account.config.kind];
+  const slotNote =
+    (account.config.kind === 'google' || account.config.kind === 'grok') &&
+    account.config.google_browser_slot != null
+      ? `/u/${account.config.google_browser_slot}`
+      : null;
+
+  return (
+    <div>
+      <div
+        style={{
+          minHeight: 46,
+          padding: '8px 12px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+        }}
+      >
+        <button
+          type="button"
+          onClick={onToggle}
+          style={{
+            flex: 1,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 9,
+            border: 'none',
+            background: 'transparent',
+            color: 'inherit',
+            padding: 0,
+            cursor: 'pointer',
+            textAlign: 'left',
+            minWidth: 0,
+          }}
+        >
+          <span style={{ color: meta.accent, opacity: 0.78, display: 'flex', flexShrink: 0 }}>
+            <ProviderGlyph kind={account.config.kind} size={14} />
+          </span>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 12.5, fontWeight: 560, display: 'flex', alignItems: 'center', gap: 5 }}>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {account.config.label}
+              </span>
+              {slotNote && (
+                <span className="tabular-nums" style={{ fontSize: 10.5, color: 'var(--text-tertiary)', fontWeight: 450 }}>
+                  {slotNote}
+                </span>
+              )}
+            </div>
+          </div>
+          <span style={{ color: 'var(--text-tertiary)', display: 'flex', marginLeft: 2 }}>
+            {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+          </span>
+        </button>
+
+        <button type="button" className="qg-link-btn" onClick={onOpenSettings}>
+          去配置 ›
+        </button>
+      </div>
+
+      {expanded && (
+        <div
+          style={{
+            padding: '0 12px 10px 35px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 5,
+          }}
+        >
+          {account.services.map((svc) => (
+            <div
+              key={svc.service_id}
+              title={svc.status_reason ?? svc.shared_note ?? undefined}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                fontSize: 11,
+              }}
+            >
+              <span style={{ color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {shortServiceName(svc.display_name)}
+              </span>
+              <span style={{ color: 'var(--text-tertiary)', flexShrink: 0 }}>
+                {provenanceLabel(svc.provenance, svc.status)}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ServiceSection({
   service,
   nowUnix,
+  showDivider,
   modelsOpen,
   onToggleModels,
 }: {
   service: ServiceQuota;
   nowUnix: number;
+  showDivider: boolean;
   modelsOpen: boolean;
   onToggleModels: () => void;
 }) {
   const lowest = serviceLowestRemaining(service);
   const tone = quotaTone(lowest, service.status);
-  const badgeClass =
+  const statusColor =
     service.status === 'live'
       ? service.credits?.balance_display && lowest == null
-        ? 'badge-ok'
-        : `badge-${tone}`
+        ? 'var(--quota-ok)'
+        : `var(--quota-${tone})`
       : service.status === 'cached'
-        ? 'badge-warn'
-        : 'badge-muted';
+        ? 'var(--quota-warn)'
+        : 'var(--text-tertiary)';
 
   return (
     <div
       style={{
         display: 'flex',
         flexDirection: 'column',
-        gap: 6,
-        padding: '8px 10px',
-        borderRadius: 13,
-        background: 'var(--glass-surface)',
-        border: '1px solid var(--glass-border-subtle)',
+        gap: 9,
+        paddingTop: showDivider ? 10 : 0,
+        borderTop: showDivider ? '0.5px solid var(--glass-border-subtle)' : 'none',
       }}
     >
       <div
@@ -550,23 +694,22 @@ function ServiceRow({
       >
         <span
           style={{
-            fontSize: 11.5,
-            fontWeight: 600,
-            color: 'var(--text-primary)',
+            fontSize: 12,
+            fontWeight: 580,
+            color: 'var(--text-secondary)',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
           }}
         >
-          {service.display_name}
+          {shortServiceName(service.display_name)}
         </span>
+        {/* Similarity law: static provenance text is borderless (not pill-shaped like a button) */}
         <span
-          className={badgeClass}
           style={{
-            fontSize: 9.5,
-            fontWeight: 600,
-            padding: '1.5px 6px',
-            borderRadius: 999,
+            fontSize: 10.5,
+            fontWeight: 520,
+            color: statusColor,
             whiteSpace: 'nowrap',
             flexShrink: 0,
           }}
@@ -576,7 +719,7 @@ function ServiceRow({
       </div>
 
       {service.windows.length > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {service.windows.map((w) => (
             <WindowBar key={w.id} window={w} status={service.status} nowUnix={nowUnix} />
           ))}
@@ -584,9 +727,9 @@ function ServiceRow({
       )}
 
       {service.credits && (service.credits.balance_display || (service.credits.reset_credits_available ?? 0) > 0) && (
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, color: 'var(--text-secondary)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11.5, color: 'var(--text-secondary)' }}>
           <span>{service.credits.balance_display ? '当前余额' : '附加重置卡'}</span>
-          <span className="tabular-nums" style={{ fontWeight: 650, color: 'var(--text-primary)' }}>
+          <span className="tabular-nums" style={{ fontWeight: 640, color: 'var(--text-primary)' }}>
             {service.credits.balance_display ?? ''}
             {(service.credits.reset_credits_available ?? 0) > 0
               ? `${service.credits.balance_display ? ' · ' : ''}重置卡 ${service.credits.reset_credits_available}`
@@ -596,7 +739,7 @@ function ServiceRow({
       )}
 
       {service.status_reason && service.status !== 'live' && (
-        <div style={{ fontSize: 10.2, color: 'var(--text-tertiary)', lineHeight: 1.38 }}>
+        <div style={{ fontSize: 10.5, color: 'var(--text-tertiary)', lineHeight: 1.4 }}>
           {service.status_reason}
         </div>
       )}
@@ -614,7 +757,7 @@ function ServiceRow({
               border: 'none',
               padding: 0,
               cursor: 'pointer',
-              fontSize: 10.5,
+              fontSize: 11,
               color: 'var(--text-secondary)',
             }}
           >
@@ -626,23 +769,23 @@ function ServiceRow({
               style={{
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 4,
-                marginTop: 5,
-                paddingTop: 5,
-                borderTop: '1px solid var(--glass-border-subtle)',
+                gap: 5,
+                marginTop: 6,
+                paddingTop: 6,
+                borderTop: '0.5px solid var(--glass-border-subtle)',
               }}
             >
               {service.models.map((m) => (
                 <div
                   key={m.model_id}
-                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 10.8, gap: 8 }}
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11, gap: 8 }}
                 >
                   <span style={{ color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {m.display_name}
                   </span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                     {m.resets_at && (
-                      <span className="tabular-nums" style={{ fontSize: 9.8, color: 'var(--text-tertiary)' }}>
+                      <span className="tabular-nums" style={{ fontSize: 10, color: 'var(--text-tertiary)' }}>
                         {formatCountdown(m.resets_at, nowUnix)}
                       </span>
                     )}
@@ -675,25 +818,25 @@ function WindowBar({
   const resetClock = formatResetClock(w.resets_at);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 10.8, gap: 6 }}>
-        <span style={{ color: 'var(--text-secondary)' }}>{w.label}</span>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11.5, gap: 6 }}>
+        <span style={{ color: 'var(--text-primary)', fontWeight: 520 }}>{w.label}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {countdown && (
             <span
               className="tabular-nums"
               title={resetClock ? `重置时间 ${resetClock}` : undefined}
-              style={{ fontSize: 10, color: 'var(--text-tertiary)' }}
+              style={{ fontSize: 10.5, color: 'var(--text-tertiary)' }}
             >
               {countdown}重置
             </span>
           )}
-          <span className={`tabular-nums tone-${tone}`} style={{ fontWeight: 660, minWidth: 32, textAlign: 'right' }}>
+          <span className={`tabular-nums tone-${tone}`} style={{ fontWeight: 660, minWidth: 34, textAlign: 'right' }}>
             {formatPercent(w.remaining_percent)}
           </span>
         </div>
       </div>
-      <div style={{ height: 5, borderRadius: 999, background: 'var(--glass-track)', overflow: 'hidden' }}>
+      <div style={{ height: 6, borderRadius: 999, background: 'var(--glass-track)', overflow: 'hidden' }}>
         <div
           className={`bar-fill-${tone}`}
           style={{

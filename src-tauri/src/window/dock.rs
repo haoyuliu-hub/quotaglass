@@ -4,7 +4,7 @@ use crate::window::win32;
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Position, Size, WebviewWindow};
 
-pub const PILL_HORIZONTAL_W: f64 = 264.0;
+pub const PILL_HORIZONTAL_W: f64 = 224.0;
 pub const PILL_HORIZONTAL_H: f64 = 46.0;
 pub const PILL_VERTICAL_W: f64 = 48.0;
 pub const PILL_VERTICAL_H: f64 = 128.0;

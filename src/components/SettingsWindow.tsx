@@ -64,19 +64,14 @@ export function SettingsWindow() {
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  // Progressive disclosure: keep cards and advanced config compact until opened.
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [showOAuthClient, setShowOAuthClient] = useState(false);
 
-  // Add account drawer.
   const [newKind, setNewKind] = useState<AccountKind>('claude');
   const [newLabel, setNewLabel] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
 
-  // Per-account token drafts (cleared immediately after saving to Windows Credential Manager).
   const [tokenDrafts, setTokenDrafts] = useState<Record<string, string>>({});
-
-  // Optional Google OAuth client config.
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
 
@@ -298,6 +293,25 @@ export function SettingsWindow() {
     { id: 'about', label: '关于', icon: <ShieldCheck size={15} /> },
   ];
 
+  const bridgeSteps = [
+    {
+      title: '注册本地桥接主机',
+      detail: '点击上方「注册本地桥接」完成本机通信登记（仅写入当前用户注册表，免管理员）。',
+    },
+    {
+      title: '加载浏览器扩展',
+      detail: '在 chrome://extensions 或 edge://extensions 开启开发者模式，加载 browser-bridge 目录。',
+    },
+    {
+      title: '授予通信权限',
+      detail: '点击浏览器工具栏中的扩展图标一次以启用 nativeMessaging。',
+    },
+    {
+      title: '保持网页打开',
+      detail: '访问对应的 Gemini 或 Grok 网页槽位，数值额度将自动同步至悬浮岛。',
+    },
+  ];
+
   return (
     <div style={{ position: 'relative', height: '100vh', overflow: 'hidden' }}>
       <div className="settings-backdrop" data-glisse-backdrop="" />
@@ -307,26 +321,26 @@ export function SettingsWindow() {
           position: 'relative',
           zIndex: 1,
           display: 'grid',
-          gridTemplateColumns: '196px minmax(0, 1fr)',
+          gridTemplateColumns: '200px minmax(0, 1fr)',
           height: '100vh',
         }}
       >
-        {/* Minimal macOS-style sidebar */}
+        {/* Floating glass sidebar (glass reserved for chrome & controls) */}
         <aside style={{ padding: '16px 12px', display: 'flex', flexDirection: 'column' }}>
           <Glass
             variant="regular"
             style={{
               height: '100%',
-              borderRadius: 20,
+              borderRadius: 18,
               padding: '16px 10px',
               display: 'flex',
               flexDirection: 'column',
               gap: 3,
-              backgroundColor: 'var(--settings-card-bg)',
-              border: '1px solid var(--glass-border)',
+              backgroundColor: 'var(--sidebar-glass-bg)',
+              border: '1px solid var(--inset-group-border)',
             }}
           >
-            <div style={{ padding: '2px 10px 16px' }}>
+            <div style={{ padding: '2px 11px 16px' }}>
               <div style={{ fontSize: 15.5, fontWeight: 700, letterSpacing: '-0.025em' }}>
                 QuotaGlass
               </div>
@@ -339,741 +353,792 @@ export function SettingsWindow() {
               <button
                 key={item.id}
                 type="button"
-                className="glass-tab"
+                className="qg-nav-item"
                 data-active={tab === item.id}
                 onClick={() => setTab(item.id)}
-                style={{
-                  width: '100%',
-                  justifyContent: 'flex-start',
-                  padding: '8px 11px',
-                  borderRadius: 10,
-                  fontSize: 13,
-                  gap: 9,
-                  fontWeight: tab === item.id ? 600 : 480,
-                }}
               >
-                {item.icon}
+                <span className="qg-nav-icon" style={{ display: 'flex', flexShrink: 0 }}>
+                  {item.icon}
+                </span>
                 <span>{item.label}</span>
               </button>
             ))}
           </Glass>
         </aside>
 
-        {/* Main workspace */}
-        <main
-          className="island-scroll"
-          style={{ padding: '22px 26px 32px 12px', display: 'flex', flexDirection: 'column', gap: 12 }}
-        >
-          {notice && (
-            <div
-              className={notice.kind === 'ok' ? 'badge-ok' : 'badge-crit'}
-              style={{ padding: '8px 13px', borderRadius: 12, fontSize: 12.5, fontWeight: 520 }}
-            >
-              {notice.text}
-            </div>
-          )}
-
-          {tab === 'accounts' && (
-            <>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 4 }}>
-                <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0, letterSpacing: '-0.025em' }}>
-                  账号
-                </h1>
-                <Button
-                  variant="filled"
-                  size="sm"
-                  icon={<Plus size={14} />}
-                  style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
-                  onClick={() => setShowAddForm((v) => !v)}
-                >
-                  添加账号
-                </Button>
+        {/* Plain Inset Grouped workspace */}
+        <main className="island-scroll" style={{ padding: '22px 28px 36px 16px' }}>
+          <div style={{ maxWidth: 660, width: '100%', display: 'flex', flexDirection: 'column' }}>
+            {notice && (
+              <div
+                className={notice.kind === 'ok' ? 'badge-ok' : 'badge-crit'}
+                style={{ padding: '8px 13px', borderRadius: 12, fontSize: 12.5, fontWeight: 520, marginBottom: 14 }}
+              >
+                {notice.text}
               </div>
+            )}
 
-              {showAddForm && (
-                <div
-                  className="settings-card-glass"
-                  style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}
-                >
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
-                    {ALL_KINDS.map((k) => {
-                      const meta = PROVIDER_META[k];
-                      const active = newKind === k;
-                      return (
-                        <button
-                          key={k}
-                          type="button"
-                          onClick={() => setNewKind(k)}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 8,
-                            padding: '8px 10px',
-                            borderRadius: 10,
-                            border: active ? '1px solid var(--accent-focus)' : '1px solid var(--glass-border-subtle)',
-                            background: active ? 'var(--glass-surface-hover)' : 'var(--glass-surface)',
-                            color: 'var(--text-primary)',
-                            cursor: 'pointer',
-                            textAlign: 'left',
-                          }}
-                        >
-                          <span style={{ color: meta.accent, display: 'flex', flexShrink: 0 }}>
-                            <ProviderGlyph kind={k} size={14} />
-                          </span>
-                          <span style={{ fontSize: 12, fontWeight: active ? 620 : 500 }}>{meta.name}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <input
-                      className="qg-input"
-                      style={{ flex: 1 }}
-                      placeholder={`名称（默认：${PROVIDER_META[newKind].defaultLabel}）`}
-                      value={newLabel}
-                      onChange={(e) => setNewLabel(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') void handleCreateAccount();
-                      }}
-                    />
-                    <Button variant="filled" size="sm" onClick={() => void handleCreateAccount()}>
-                      添加
-                    </Button>
-                    <Button size="sm" onClick={() => setShowAddForm(false)}>
-                      取消
-                    </Button>
-                  </div>
+            {tab === 'accounts' && (
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 16 }}>
+                  <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0, letterSpacing: '-0.025em' }}>
+                    账号
+                  </h1>
+                  <Button
+                    variant="filled"
+                    size="sm"
+                    className="qg-primary-btn"
+                    icon={<Plus size={14} />}
+                    style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                    onClick={() => setShowAddForm((v) => !v)}
+                  >
+                    添加账号
+                  </Button>
                 </div>
-              )}
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {dashboard.accounts.map((acc) => {
-                  const kind = acc.config.kind;
-                  const meta = PROVIDER_META[kind];
-                  const isBusy = busyId === acc.config.id;
-                  const isOpen = Boolean(expandedIds[acc.config.id]);
-                  const metric = accountMetricLabel(acc);
-                  const isTokenProvider =
-                    kind === 'grok' ||
-                    kind === 'copilot' ||
-                    kind === 'deep_seek' ||
-                    kind === 'open_router' ||
-                    kind === 'moonshot' ||
-                    kind === 'custom';
-
-                  return (
-                    <div key={acc.config.id} className="settings-card-glass" style={{ overflow: 'hidden' }}>
-                      {/* Compact single-row summary (progressive disclosure) */}
-                      <div style={{ display: 'flex', alignItems: 'center', paddingRight: 10 }}>
-                        <button
-                          type="button"
-                          className="qg-disclosure-row"
-                          onClick={() => toggleExpanded(acc.config.id)}
-                          aria-expanded={isOpen}
-                          style={{ borderRadius: isOpen ? '16px 0 0 0' : '16px 0 0 16px' }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0 }}>
-                            <span
-                              style={{
-                                width: 32,
-                                height: 32,
-                                borderRadius: 9,
-                                background: 'var(--glass-surface)',
-                                border: '1px solid var(--glass-border-subtle)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                color: meta.accent,
-                                flexShrink: 0,
-                              }}
-                            >
-                              <ProviderGlyph kind={kind} size={15} />
-                            </span>
-                            <div style={{ minWidth: 0 }}>
-                              <div style={{ fontSize: 13.5, fontWeight: 600, letterSpacing: '-0.01em' }}>
-                                {acc.config.label}
-                              </div>
-                              <div
-                                style={{
-                                  fontSize: 11.5,
-                                  color: 'var(--text-tertiary)',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                  whiteSpace: 'nowrap',
-                                }}
-                              >
-                                {acc.config.email ?? (acc.connected ? meta.name : '未连接')}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
-                            {acc.connected && metric !== '—' ? (
-                              <span
-                                className="tabular-nums"
-                                style={{ fontSize: 13, fontWeight: 640, color: 'var(--text-primary)' }}
-                              >
-                                {metric}
-                              </span>
-                            ) : (
-                              <span
-                                className="badge-muted"
-                                style={{ fontSize: 11, fontWeight: 520, padding: '2px 8px', borderRadius: 999 }}
-                              >
-                                配置
-                              </span>
-                            )}
-                            <span style={{ color: 'var(--text-tertiary)', display: 'flex' }}>
-                              {isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-                            </span>
-                          </div>
-                        </button>
-
-                        <button
-                          type="button"
-                          className="glass-icon-btn"
-                          onClick={() => void handleRefreshAccount(acc.config.id)}
-                          disabled={isBusy}
-                          title="刷新"
-                          aria-label={`刷新 ${acc.config.label}`}
-                          style={{ flexShrink: 0 }}
-                        >
-                          <RefreshCw size={13} className={isBusy ? 'spin-slow' : ''} />
-                        </button>
-                      </div>
-
-                      {/* Expanded drawer */}
-                      {isOpen && (
-                        <div
-                          style={{
-                            borderTop: '1px solid var(--glass-border-subtle)',
-                            padding: '13px 16px 12px',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 12,
-                          }}
-                        >
-                          {kind === 'open_ai' && (
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                              <Button
-                                size="sm"
-                                icon={<KeyRound size={13} />}
-                                onClick={() => void handleImportFile(acc.config.id, 'import_codex_local', false)}
-                              >
-                                导入本机 Codex 凭证
-                              </Button>
-                              <Button
-                                size="sm"
-                                onClick={() => void handleImportFile(acc.config.id, 'import_codex_local', true)}
-                              >
-                                选择 auth.json
-                              </Button>
-                            </div>
-                          )}
-
-                          {kind === 'claude' && (
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                              <Button
-                                size="sm"
-                                icon={<KeyRound size={13} />}
-                                onClick={() => void handleImportFile(acc.config.id, 'import_claude_local', false)}
-                              >
-                                导入本机 Claude 凭证
-                              </Button>
-                              <Button
-                                size="sm"
-                                onClick={() => void handleImportFile(acc.config.id, 'import_claude_local', true)}
-                              >
-                                选择凭证 JSON
-                              </Button>
-                            </div>
-                          )}
-
-                          {kind === 'google' && (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
-                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                                <Button
-                                  size="sm"
-                                  icon={<KeyRound size={13} />}
-                                  onClick={() => void handleGoogleLogin(acc.config.id)}
-                                >
-                                  Google 浏览器授权
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  onClick={() => void handleImportFile(acc.config.id, 'import_google_oauth_json', true)}
-                                >
-                                  导入 oauth_creds.json
-                                </Button>
-                              </div>
-
-                              <div
-                                style={{
-                                  display: 'grid',
-                                  gridTemplateColumns: '1fr 1fr',
-                                  gap: 10,
-                                  paddingTop: 4,
-                                }}
-                              >
-                                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                                  Antigravity 来源
-                                  <select
-                                    className="qg-select"
-                                    value={acc.config.agy_mode}
-                                    onChange={(e) =>
-                                      void handleUpsertAccount({
-                                        ...acc.config,
-                                        agy_mode: e.target.value as AgyMode,
-                                      })
-                                    }
-                                  >
-                                    <option value="auto">自动（OAuth / 回退 agy）</option>
-                                    <option value="o_auth_cloud_code">仅 Cloud Code OAuth</option>
-                                    <option value="local_cli">仅本地 agy CLI</option>
-                                  </select>
-                                </label>
-                                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                                  网页端槽位
-                                  <select
-                                    className="qg-select"
-                                    value={acc.config.google_browser_slot ?? 0}
-                                    onChange={(e) =>
-                                      void handleUpsertAccount({
-                                        ...acc.config,
-                                        google_browser_slot: Number(e.target.value),
-                                      })
-                                    }
-                                  >
-                                    {Array.from({ length: 10 }, (_, n) => (
-                                      <option key={n} value={n}>
-                                        /u/{n}
-                                      </option>
-                                    ))}
-                                  </select>
-                                </label>
-                              </div>
-
-                              <SettingToggle
-                                label="启用旧版 Gemini CLI（仅企业 / Workspace）"
-                                checked={acc.config.enable_legacy_gemini_cli}
-                                onChange={(checked) =>
-                                  void handleUpsertAccount({
-                                    ...acc.config,
-                                    enable_legacy_gemini_cli: checked,
-                                  })
-                                }
-                              />
-                            </div>
-                          )}
-
-                          {isTokenProvider && (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-                              {kind === 'moonshot' && (
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
-                                  <span style={{ color: 'var(--text-secondary)' }}>区域</span>
-                                  <SegmentedControl
-                                    aria-label="Moonshot 区域"
-                                    items={[
-                                      { value: 'cn', label: '国内 (.cn)' },
-                                      { value: 'ai', label: '国际 (.ai)' },
-                                    ]}
-                                    value={acc.config.region ?? 'cn'}
-                                    onValueChange={(region) =>
-                                      void handleUpsertAccount({ ...acc.config, region })
-                                    }
-                                  />
-                                </div>
-                              )}
-
-                              {kind === 'custom' && (
-                                <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 0.7fr', gap: 7 }}>
-                                  <input
-                                    className="qg-input"
-                                    placeholder="https://api.example.com/v1/balance"
-                                    value={acc.config.custom_endpoint ?? ''}
-                                    onChange={(e) =>
-                                      void handleUpsertAccount({
-                                        ...acc.config,
-                                        custom_endpoint: e.target.value.trim(),
-                                      })
-                                    }
-                                  />
-                                  <input
-                                    className="qg-input"
-                                    placeholder="data.balance"
-                                    value={acc.config.custom_json_path ?? ''}
-                                    onChange={(e) =>
-                                      void handleUpsertAccount({
-                                        ...acc.config,
-                                        custom_json_path: e.target.value.trim(),
-                                      })
-                                    }
-                                  />
-                                  <input
-                                    className="qg-input"
-                                    placeholder="USD / %"
-                                    value={acc.config.custom_unit ?? ''}
-                                    onChange={(e) =>
-                                      void handleUpsertAccount({
-                                        ...acc.config,
-                                        custom_unit: e.target.value.trim(),
-                                      })
-                                    }
-                                  />
-                                </div>
-                              )}
-
-                              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                                <input
-                                  type="password"
-                                  className="qg-input"
-                                  style={{ flex: 1, minWidth: 200 }}
-                                  placeholder={`粘贴 ${meta.name} API Key 或 Token`}
-                                  value={tokenDrafts[acc.config.id] ?? ''}
-                                  onChange={(e) =>
-                                    setTokenDrafts((prev) => ({
-                                      ...prev,
-                                      [acc.config.id]: e.target.value,
-                                    }))
-                                  }
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Enter') void handleSaveToken(acc.config.id, kind);
-                                  }}
-                                />
-                                <Button size="sm" onClick={() => void handleSaveToken(acc.config.id, kind)}>
-                                  保存并校验
-                                </Button>
-                                {kind === 'grok' && (
-                                  <Button
-                                    size="sm"
-                                    onClick={() => void handleImportFile(acc.config.id, 'import_grok_local', false)}
-                                  >
-                                    导入本机凭证
-                                  </Button>
-                                )}
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Calm ghost destructive actions separated at footer */}
-                          <div
+                {showAddForm && (
+                  <div
+                    className="qg-inset-group"
+                    style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 18 }}
+                  >
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
+                      {ALL_KINDS.map((k) => {
+                        const meta = PROVIDER_META[k];
+                        const active = newKind === k;
+                        return (
+                          <button
+                            key={k}
+                            type="button"
+                            onClick={() => setNewKind(k)}
                             style={{
                               display: 'flex',
                               alignItems: 'center',
-                              justifyContent: 'flex-end',
-                              gap: 4,
-                              paddingTop: 6,
-                              borderTop: '1px solid var(--glass-border-subtle)',
+                              gap: 8,
+                              padding: '8px 10px',
+                              borderRadius: 10,
+                              border: active ? '1px solid var(--accent-focus)' : '1px solid var(--glass-border-subtle)',
+                              background: active ? 'var(--glass-surface-hover)' : 'var(--glass-surface)',
+                              color: 'var(--text-primary)',
+                              cursor: 'pointer',
+                              textAlign: 'left',
                             }}
                           >
-                            {acc.connected && (
-                              <button
-                                type="button"
-                                className="qg-ghost-danger"
-                                onClick={() =>
-                                  void invoke('remove_account_credentials', {
-                                    accountId: acc.config.id,
-                                    kind: acc.config.kind,
-                                  })
-                                }
-                              >
-                                解除绑定
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              className="qg-ghost-danger"
-                              onClick={() => void invoke('delete_account', { accountId: acc.config.id })}
-                            >
-                              <Trash2 size={12.5} />
-                              删除
-                            </button>
-                          </div>
-                        </div>
-                      )}
+                            <span style={{ color: meta.accent, display: 'flex', flexShrink: 0 }}>
+                              <ProviderGlyph kind={k} size={14} />
+                            </span>
+                            <span style={{ fontSize: 12, fontWeight: active ? 620 : 500 }}>{meta.name}</span>
+                          </button>
+                        );
+                      })}
                     </div>
-                  );
-                })}
-              </div>
-
-              {/* Collapsible optional Google OAuth client */}
-              <div className="settings-card-glass" style={{ overflow: 'hidden', marginTop: 4 }}>
-                <button
-                  type="button"
-                  className="qg-disclosure-row"
-                  onClick={() => setShowOAuthClient((v) => !v)}
-                  aria-expanded={showOAuthClient}
-                >
-                  <span style={{ fontSize: 13, fontWeight: 560, color: 'var(--text-secondary)' }}>
-                    Google OAuth 客户端
-                  </span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span
-                      className={dashboard.google_oauth_client_configured ? 'badge-ok' : 'badge-muted'}
-                      style={{ fontSize: 11, padding: '2px 8px', borderRadius: 999 }}
-                    >
-                      {dashboard.google_oauth_client_configured ? '已配置' : '可选'}
-                    </span>
-                    <span style={{ color: 'var(--text-tertiary)', display: 'flex' }}>
-                      {showOAuthClient ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-                    </span>
-                  </div>
-                </button>
-                {showOAuthClient && (
-                  <div
-                    style={{
-                      borderTop: '1px solid var(--glass-border-subtle)',
-                      padding: '12px 16px 14px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 10,
-                    }}
-                  >
-                    <p style={{ fontSize: 12, color: 'var(--text-tertiary)', margin: 0, lineHeight: 1.5 }}>
-                      若未自动检测到本地客户端，可填入自建 Desktop OAuth Client ID 与 Secret。
-                    </p>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                    <div style={{ display: 'flex', gap: 8 }}>
                       <input
                         className="qg-input"
-                        placeholder="Client ID"
-                        value={clientId}
-                        onChange={(e) => setClientId(e.target.value)}
+                        style={{ flex: 1 }}
+                        placeholder={`名称（默认：${PROVIDER_META[newKind].defaultLabel}）`}
+                        value={newLabel}
+                        onChange={(e) => setNewLabel(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') void handleCreateAccount();
+                        }}
                       />
-                      <input
-                        className="qg-input"
-                        type="password"
-                        placeholder="Client Secret"
-                        value={clientSecret}
-                        onChange={(e) => setClientSecret(e.target.value)}
-                      />
-                    </div>
-                    <div>
-                      <Button size="sm" onClick={() => void handleSaveOAuthClient()}>
-                        保存客户端
+                      <Button variant="filled" size="sm" className="qg-primary-btn" onClick={() => void handleCreateAccount()}>
+                        添加
+                      </Button>
+                      <Button size="sm" onClick={() => setShowAddForm(false)}>
+                        取消
                       </Button>
                     </div>
                   </div>
                 )}
-              </div>
-            </>
-          )}
 
-          {tab === 'appearance' && (
-            <>
-              <h1 style={{ fontSize: 20, fontWeight: 700, margin: '0 0 4px', letterSpacing: '-0.025em' }}>
-                外观
-              </h1>
-              <div className="settings-card-glass" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 15 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12.5 }}>
-                  <span>主题</span>
-                  <SegmentedControl
-                    aria-label="外观主题"
-                    items={[
-                      { value: 'system', label: '跟随系统' },
-                      { value: 'dark', label: '深色' },
-                      { value: 'light', label: '浅色' },
-                    ]}
-                    value={dashboard.settings.theme}
-                    onValueChange={(v) => void updateSettings({ theme: v as ThemeMode })}
-                  />
+                {/* Unified Inset Grouped accounts list */}
+                <div className="qg-inset-group">
+                  {dashboard.accounts.map((acc, idx) => {
+                    const kind = acc.config.kind;
+                    const meta = PROVIDER_META[kind];
+                    const isBusy = busyId === acc.config.id;
+                    const isOpen = Boolean(expandedIds[acc.config.id]);
+                    const metric = accountMetricLabel(acc);
+                    const hasReading = acc.connected && metric !== '—';
+                    const isTokenProvider =
+                      kind === 'grok' ||
+                      kind === 'copilot' ||
+                      kind === 'deep_seek' ||
+                      kind === 'open_router' ||
+                      kind === 'moonshot' ||
+                      kind === 'custom';
+
+                    return (
+                      <div key={acc.config.id}>
+                        {idx > 0 && <div className="qg-inset-divider" />}
+
+                        <div style={{ display: 'flex', alignItems: 'center', paddingRight: 10 }}>
+                          <button
+                            type="button"
+                            className="qg-disclosure-row"
+                            onClick={() => toggleExpanded(acc.config.id)}
+                            aria-expanded={isOpen}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0 }}>
+                              <span
+                                style={{
+                                  width: 30,
+                                  height: 30,
+                                  borderRadius: 8,
+                                  background: 'var(--glass-surface)',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  color: meta.accent,
+                                  flexShrink: 0,
+                                }}
+                              >
+                                <ProviderGlyph kind={kind} size={15} />
+                              </span>
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontSize: 13.5, fontWeight: 580, letterSpacing: '-0.01em' }}>
+                                  {acc.config.label}
+                                </div>
+                                <div
+                                  style={{
+                                    fontSize: 11.5,
+                                    color: 'var(--text-tertiary)',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
+                                  {acc.config.email ?? (acc.connected ? meta.name : '未连接')}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+                              {hasReading ? (
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                  <span
+                                    style={{
+                                      width: 6,
+                                      height: 6,
+                                      borderRadius: 999,
+                                      background: 'var(--quota-ok)',
+                                    }}
+                                  />
+                                  <span className="tabular-nums" style={{ fontSize: 13, fontWeight: 640, color: 'var(--text-primary)' }}>
+                                    {metric}
+                                  </span>
+                                </span>
+                              ) : (
+                                <span style={{ fontSize: 12, fontWeight: 520, color: 'var(--accent-focus)' }}>
+                                  连接
+                                </span>
+                              )}
+                              <span style={{ color: 'var(--text-tertiary)', display: 'flex' }}>
+                                {isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                              </span>
+                            </div>
+                          </button>
+
+                          <button
+                            type="button"
+                            className="glass-icon-btn"
+                            onClick={() => void handleRefreshAccount(acc.config.id)}
+                            disabled={isBusy}
+                            title="刷新"
+                            aria-label={`刷新 ${acc.config.label}`}
+                            style={{ flexShrink: 0 }}
+                          >
+                            <RefreshCw size={13} className={isBusy ? 'spin-slow' : ''} />
+                          </button>
+                        </div>
+
+                        {isOpen && (
+                          <div
+                            style={{
+                              borderTop: '0.5px solid var(--glass-border-subtle)',
+                              padding: '13px 16px 12px 56px',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 12,
+                              background: 'var(--glass-surface)',
+                            }}
+                          >
+                            {kind === 'open_ai' && (
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                                <Button
+                                  size="sm"
+                                  icon={<KeyRound size={13} />}
+                                  onClick={() => void handleImportFile(acc.config.id, 'import_codex_local', false)}
+                                >
+                                  导入本机 Codex 凭证
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  onClick={() => void handleImportFile(acc.config.id, 'import_codex_local', true)}
+                                >
+                                  选择 auth.json
+                                </Button>
+                              </div>
+                            )}
+
+                            {kind === 'claude' && (
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                                <Button
+                                  size="sm"
+                                  icon={<KeyRound size={13} />}
+                                  onClick={() => void handleImportFile(acc.config.id, 'import_claude_local', false)}
+                                >
+                                  导入本机 Claude 凭证
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  onClick={() => void handleImportFile(acc.config.id, 'import_claude_local', true)}
+                                >
+                                  选择凭证 JSON
+                                </Button>
+                              </div>
+                            )}
+
+                            {kind === 'google' && (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                                  <Button
+                                    size="sm"
+                                    icon={<KeyRound size={13} />}
+                                    onClick={() => void handleGoogleLogin(acc.config.id)}
+                                  >
+                                    Google 浏览器授权
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    onClick={() => void handleImportFile(acc.config.id, 'import_google_oauth_json', true)}
+                                  >
+                                    导入 oauth_creds.json
+                                  </Button>
+                                </div>
+
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                                  <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                                    Antigravity 来源
+                                    <select
+                                      className="qg-select"
+                                      value={acc.config.agy_mode}
+                                      onChange={(e) =>
+                                        void handleUpsertAccount({
+                                          ...acc.config,
+                                          agy_mode: e.target.value as AgyMode,
+                                        })
+                                      }
+                                    >
+                                      <option value="auto">自动（OAuth / 回退 agy）</option>
+                                      <option value="o_auth_cloud_code">仅 Cloud Code OAuth</option>
+                                      <option value="local_cli">仅本地 agy CLI</option>
+                                    </select>
+                                  </label>
+                                  <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                                    网页端槽位
+                                    <select
+                                      className="qg-select"
+                                      value={acc.config.google_browser_slot ?? 0}
+                                      onChange={(e) =>
+                                        void handleUpsertAccount({
+                                          ...acc.config,
+                                          google_browser_slot: Number(e.target.value),
+                                        })
+                                      }
+                                    >
+                                      {Array.from({ length: 10 }, (_, n) => (
+                                        <option key={n} value={n}>
+                                          /u/{n}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </label>
+                                </div>
+
+                                <SettingToggle
+                                  label="启用旧版 Gemini CLI（仅企业 / Workspace）"
+                                  checked={acc.config.enable_legacy_gemini_cli}
+                                  onChange={(checked) =>
+                                    void handleUpsertAccount({
+                                      ...acc.config,
+                                      enable_legacy_gemini_cli: checked,
+                                    })
+                                  }
+                                />
+                              </div>
+                            )}
+
+                            {isTokenProvider && (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+                                {kind === 'moonshot' && (
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
+                                    <span style={{ color: 'var(--text-secondary)' }}>区域</span>
+                                    <SegmentedControl
+                                      aria-label="Moonshot 区域"
+                                      items={[
+                                        { value: 'cn', label: '国内 (.cn)' },
+                                        { value: 'ai', label: '国际 (.ai)' },
+                                      ]}
+                                      value={acc.config.region ?? 'cn'}
+                                      onValueChange={(region) =>
+                                        void handleUpsertAccount({ ...acc.config, region })
+                                      }
+                                    />
+                                  </div>
+                                )}
+
+                                {kind === 'custom' && (
+                                  <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 0.7fr', gap: 7 }}>
+                                    <input
+                                      className="qg-input"
+                                      placeholder="https://api.example.com/v1/balance"
+                                      value={acc.config.custom_endpoint ?? ''}
+                                      onChange={(e) =>
+                                        void handleUpsertAccount({
+                                          ...acc.config,
+                                          custom_endpoint: e.target.value.trim(),
+                                        })
+                                      }
+                                    />
+                                    <input
+                                      className="qg-input"
+                                      placeholder="data.balance"
+                                      value={acc.config.custom_json_path ?? ''}
+                                      onChange={(e) =>
+                                        void handleUpsertAccount({
+                                          ...acc.config,
+                                          custom_json_path: e.target.value.trim(),
+                                        })
+                                      }
+                                    />
+                                    <input
+                                      className="qg-input"
+                                      placeholder="USD / %"
+                                      value={acc.config.custom_unit ?? ''}
+                                      onChange={(e) =>
+                                        void handleUpsertAccount({
+                                          ...acc.config,
+                                          custom_unit: e.target.value.trim(),
+                                        })
+                                      }
+                                    />
+                                  </div>
+                                )}
+
+                                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                                  <input
+                                    type="password"
+                                    className="qg-input"
+                                    style={{ flex: 1, minWidth: 200 }}
+                                    placeholder={`粘贴 ${meta.name} API Key 或 Token`}
+                                    value={tokenDrafts[acc.config.id] ?? ''}
+                                    onChange={(e) =>
+                                      setTokenDrafts((prev) => ({
+                                        ...prev,
+                                        [acc.config.id]: e.target.value,
+                                      }))
+                                    }
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') void handleSaveToken(acc.config.id, kind);
+                                    }}
+                                  />
+                                  <Button size="sm" onClick={() => void handleSaveToken(acc.config.id, kind)}>
+                                    保存并校验
+                                  </Button>
+                                  {kind === 'grok' && (
+                                    <Button
+                                      size="sm"
+                                      onClick={() => void handleImportFile(acc.config.id, 'import_grok_local', false)}
+                                    >
+                                      导入本机凭证
+                                    </Button>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'flex-end',
+                                gap: 4,
+                                paddingTop: 6,
+                                borderTop: '0.5px solid var(--glass-border-subtle)',
+                              }}
+                            >
+                              {acc.connected && (
+                                <button
+                                  type="button"
+                                  className="qg-ghost-danger"
+                                  onClick={() =>
+                                    void invoke('remove_account_credentials', {
+                                      accountId: acc.config.id,
+                                      kind: acc.config.kind,
+                                    })
+                                  }
+                                >
+                                  解除绑定
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="qg-ghost-danger"
+                                onClick={() => void invoke('delete_account', { accountId: acc.config.id })}
+                              >
+                                <Trash2 size={12.5} />
+                                删除
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span>玻璃不透明度</span>
-                    <span className="tabular-nums" style={{ color: 'var(--text-tertiary)' }}>
-                      {Math.round(dashboard.settings.glass_opacity * 100)}%
-                    </span>
-                  </div>
-                  <Slider
-                    aria-label="玻璃不透明度"
-                    min={50}
-                    max={96}
-                    step={1}
-                    value={Math.round(dashboard.settings.glass_opacity * 100)}
-                    onValueChange={(v) => void updateSettings({ glass_opacity: v / 100 })}
-                  />
-                </div>
-
-                <SettingToggle
-                  label="光学折射边缘"
-                  checked={dashboard.settings.enable_refraction}
-                  onChange={(v) => void updateSettings({ enable_refraction: v })}
-                />
-                <SettingToggle
-                  label="默认紧凑视图"
-                  checked={dashboard.settings.compact_default}
-                  onChange={(v) => void updateSettings({ compact_default: v })}
-                />
-
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12.5 }}>
-                  <span>展开方式</span>
-                  <SegmentedControl
-                    aria-label="展开触发方式"
-                    items={[
-                      { value: 'hover', label: '悬停' },
-                      { value: 'click', label: '点击' },
-                    ]}
-                    value={dashboard.settings.expand_trigger}
-                    onValueChange={(v) => void updateSettings({ expand_trigger: v as 'hover' | 'click' })}
-                  />
-                </div>
-
-                <SettingToggle
-                  label="屏幕边缘吸附"
-                  checked={dashboard.settings.edge_docking}
-                  onChange={(v) => void updateSettings({ edge_docking: v })}
-                />
-                <SettingToggle
-                  label="全屏自动隐藏"
-                  checked={dashboard.settings.fullscreen_auto_hide}
-                  onChange={(v) => void updateSettings({ fullscreen_auto_hide: v })}
-                />
-                <SettingToggle
-                  label="窗口置顶"
-                  checked={dashboard.settings.always_on_top}
-                  onChange={(v) => void updateSettings({ always_on_top: v })}
-                />
-                <SettingToggle
-                  label="鼠标穿透"
-                  checked={dashboard.settings.click_through}
-                  onChange={(v) => void updateSettings({ click_through: v })}
-                />
-
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12, color: 'var(--text-secondary)' }}>
-                  自定义 agy.exe 路径
-                  <input
-                    className="qg-input"
-                    placeholder="留空自动检测"
-                    value={dashboard.settings.agy_path ?? ''}
-                    onChange={(e) => void updateSettings({ agy_path: e.target.value.trim() || null })}
-                  />
-                </label>
-              </div>
-            </>
-          )}
-
-          {tab === 'notifications' && (
-            <>
-              <h1 style={{ fontSize: 20, fontWeight: 700, margin: '0 0 4px', letterSpacing: '-0.025em' }}>
-                通知
-              </h1>
-              <div className="settings-card-glass" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 15 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12.5 }}>
-                  <span>刷新周期</span>
-                  <select
-                    className="qg-select"
-                    value={dashboard.settings.refresh_interval_secs}
-                    onChange={(e) =>
-                      void updateSettings({ refresh_interval_secs: Number(e.target.value) })
-                    }
+                {/* Separated Advanced section (Proximity & Similarity laws) */}
+                <div className="qg-section-label">高级</div>
+                <div className="qg-inset-group">
+                  <button
+                    type="button"
+                    className="qg-disclosure-row"
+                    onClick={() => setShowOAuthClient((v) => !v)}
+                    aria-expanded={showOAuthClient}
                   >
-                    <option value={120}>每 2 分钟</option>
-                    <option value={300}>每 5 分钟</option>
-                    <option value={600}>每 10 分钟</option>
-                    <option value={900}>每 15 分钟</option>
-                  </select>
+                    <span style={{ fontSize: 13.5, fontWeight: 540, color: 'var(--text-primary)' }}>
+                      Google OAuth 客户端
+                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span
+                        style={{
+                          fontSize: 12,
+                          color: dashboard.google_oauth_client_configured ? 'var(--quota-ok)' : 'var(--text-tertiary)',
+                        }}
+                      >
+                        {dashboard.google_oauth_client_configured ? '已配置' : '可选'}
+                      </span>
+                      <span style={{ color: 'var(--text-tertiary)', display: 'flex' }}>
+                        {showOAuthClient ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                      </span>
+                    </div>
+                  </button>
+                  {showOAuthClient && (
+                    <div
+                      style={{
+                        borderTop: '0.5px solid var(--glass-border-subtle)',
+                        padding: '13px 16px 14px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 10,
+                        background: 'var(--glass-surface)',
+                      }}
+                    >
+                      <p style={{ fontSize: 12, color: 'var(--text-tertiary)', margin: 0, lineHeight: 1.5 }}>
+                        若未自动检测到本地客户端，可填入自建 Desktop OAuth Client ID 与 Secret。
+                      </p>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                        <input
+                          className="qg-input"
+                          placeholder="Client ID"
+                          value={clientId}
+                          onChange={(e) => setClientId(e.target.value)}
+                        />
+                        <input
+                          className="qg-input"
+                          type="password"
+                          placeholder="Client Secret"
+                          value={clientSecret}
+                          onChange={(e) => setClientSecret(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <Button size="sm" onClick={() => void handleSaveOAuthClient()}>
+                          保存客户端
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                 </div>
-                <SettingToggle
-                  label="开机自启"
-                  checked={dashboard.settings.autostart}
-                  onChange={(v) => void updateSettings({ autostart: v })}
-                />
-                <SettingToggle
-                  label="低额度提醒"
-                  checked={dashboard.settings.notify_low_quota}
-                  onChange={(v) => void updateSettings({ notify_low_quota: v })}
-                />
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                  <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-secondary)' }}>
-                    预警阈值 (%)
-                    <input
-                      className="qg-input tabular-nums"
-                      type="number"
-                      min={5}
-                      max={60}
-                      value={dashboard.settings.low_quota_warning_pct}
-                      onChange={(e) =>
-                        void updateSettings({ low_quota_warning_pct: Number(e.target.value) })
-                      }
-                    />
-                  </label>
-                  <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-secondary)' }}>
-                    危急阈值 (%)
-                    <input
-                      className="qg-input tabular-nums"
-                      type="number"
-                      min={1}
-                      max={25}
-                      value={dashboard.settings.low_quota_critical_pct}
-                      onChange={(e) =>
-                        void updateSettings({ low_quota_critical_pct: Number(e.target.value) })
-                      }
-                    />
-                  </label>
-                </div>
-                <SettingToggle
-                  label="额度重置提醒"
-                  checked={dashboard.settings.notify_reset}
-                  onChange={(v) => void updateSettings({ notify_reset: v })}
-                />
-              </div>
-            </>
-          )}
+              </>
+            )}
 
-          {tab === 'bridge' && (
-            <>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-                <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0, letterSpacing: '-0.025em' }}>
-                  网页桥接
+            {tab === 'appearance' && (
+              <>
+                <h1 style={{ fontSize: 22, fontWeight: 700, margin: '0 0 2px', letterSpacing: '-0.025em' }}>
+                  外观
                 </h1>
-                <span
-                  className={dashboard.bridge_registered ? 'badge-ok' : 'badge-muted'}
-                  style={{ fontSize: 11, padding: '2px 9px', borderRadius: 999 }}
-                >
-                  {dashboard.bridge_registered ? '已注册' : '未注册'}
-                </span>
-              </div>
-              <div className="settings-card-glass" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 13 }}>
-                <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.6 }}>
-                  仅用于读取 Gemini App 与 Grok 网页端数字额度，Cookie 与 Token 不离开浏览器。扩展 ID：<code>bedomcgdflemoikefopdhhggdkjcebbj</code>。
-                </p>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <Button variant="filled" size="sm" onClick={() => void handleRegisterBridge()}>
-                    注册本地桥接
-                  </Button>
-                  <Button size="sm" icon={<FolderOpen size={13} />} onClick={() => void invoke('open_bridge_folder')}>
-                    打开扩展目录
-                  </Button>
-                </div>
-                <ol style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.8, paddingLeft: 18, margin: '2px 0 0' }}>
-                  <li>点击上方「注册本地桥接」。</li>
-                  <li>在 <code>chrome://extensions</code> 或 <code>edge://extensions</code> 开启开发者模式并加载 <code>browser-bridge</code>。</li>
-                  <li>点击扩展图标一次授予 <code>nativeMessaging</code> 权限。</li>
-                  <li>打开对应网页标签页即可同步。</li>
-                </ol>
-              </div>
-            </>
-          )}
 
-          {tab === 'about' && (
-            <>
-              <h1 style={{ fontSize: 20, fontWeight: 700, margin: '0 0 4px', letterSpacing: '-0.025em' }}>
-                关于
-              </h1>
-              <div className="settings-card-glass" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <div style={{ fontSize: 15, fontWeight: 680 }}>QuotaGlass v0.2.0</div>
-                <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.6 }}>
-                  Windows 11 液态玻璃多 AI 额度监控悬浮组件，基于 Tauri 2、Rust、React 19、Motion 与 Glisse 构建，MIT 开源许可。所有凭证仅存储于 Windows 凭据管理器。
-                </p>
-                <div style={{ fontSize: 12, color: 'var(--text-tertiary)', lineHeight: 1.8 }}>
-                  <div>UI 材质：0kzh/glisse (MIT)</div>
-                  <div>停靠与 CLI 参考：SeptYagu/codex-usage-overlay (MIT)</div>
-                  <div>协议与桥接参考：JoshuaWang2211/ai-quota-deck、steipete/CodexBar、akiiwa-games/usage-float (MIT)</div>
+                <div className="qg-section-label">外观与材质</div>
+                <div className="qg-inset-group">
+                  <div style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13 }}>
+                    <span>主题</span>
+                    <SegmentedControl
+                      aria-label="外观主题"
+                      items={[
+                        { value: 'system', label: '跟随系统' },
+                        { value: 'dark', label: '深色' },
+                        { value: 'light', label: '浅色' },
+                      ]}
+                      value={dashboard.settings.theme}
+                      onValueChange={(v) => void updateSettings({ theme: v as ThemeMode })}
+                    />
+                  </div>
+                  <div className="qg-inset-divider-full" />
+                  <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 7, fontSize: 13 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span>玻璃不透明度</span>
+                      <span className="tabular-nums" style={{ color: 'var(--text-tertiary)' }}>
+                        {Math.round(dashboard.settings.glass_opacity * 100)}%
+                      </span>
+                    </div>
+                    <Slider
+                      aria-label="玻璃不透明度"
+                      min={50}
+                      max={96}
+                      step={1}
+                      value={Math.round(dashboard.settings.glass_opacity * 100)}
+                      onValueChange={(v) => void updateSettings({ glass_opacity: v / 100 })}
+                    />
+                  </div>
+                  <div className="qg-inset-divider-full" />
+                  <div style={{ padding: '12px 16px' }}>
+                    <SettingToggle
+                      label="光学折射边缘"
+                      checked={dashboard.settings.enable_refraction}
+                      onChange={(v) => void updateSettings({ enable_refraction: v })}
+                    />
+                  </div>
+                  <div className="qg-inset-divider-full" />
+                  <div style={{ padding: '12px 16px' }}>
+                    <SettingToggle
+                      label="默认紧凑视图"
+                      checked={dashboard.settings.compact_default}
+                      onChange={(v) => void updateSettings({ compact_default: v })}
+                    />
+                  </div>
                 </div>
-              </div>
-            </>
-          )}
+
+                <div className="qg-section-label">悬浮窗行为</div>
+                <div className="qg-inset-group">
+                  <div style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13 }}>
+                    <span>展开方式</span>
+                    <SegmentedControl
+                      aria-label="展开触发方式"
+                      items={[
+                        { value: 'hover', label: '悬停' },
+                        { value: 'click', label: '点击' },
+                      ]}
+                      value={dashboard.settings.expand_trigger}
+                      onValueChange={(v) => void updateSettings({ expand_trigger: v as 'hover' | 'click' })}
+                    />
+                  </div>
+                  <div className="qg-inset-divider-full" />
+                  <div style={{ padding: '12px 16px' }}>
+                    <SettingToggle
+                      label="屏幕边缘吸附"
+                      checked={dashboard.settings.edge_docking}
+                      onChange={(v) => void updateSettings({ edge_docking: v })}
+                    />
+                  </div>
+                  <div className="qg-inset-divider-full" />
+                  <div style={{ padding: '12px 16px' }}>
+                    <SettingToggle
+                      label="全屏自动隐藏"
+                      checked={dashboard.settings.fullscreen_auto_hide}
+                      onChange={(v) => void updateSettings({ fullscreen_auto_hide: v })}
+                    />
+                  </div>
+                  <div className="qg-inset-divider-full" />
+                  <div style={{ padding: '12px 16px' }}>
+                    <SettingToggle
+                      label="窗口置顶"
+                      checked={dashboard.settings.always_on_top}
+                      onChange={(v) => void updateSettings({ always_on_top: v })}
+                    />
+                  </div>
+                  <div className="qg-inset-divider-full" />
+                  <div style={{ padding: '12px 16px' }}>
+                    <SettingToggle
+                      label="鼠标穿透"
+                      checked={dashboard.settings.click_through}
+                      onChange={(v) => void updateSettings({ click_through: v })}
+                    />
+                  </div>
+                </div>
+
+                <div className="qg-section-label">本地工具</div>
+                <div className="qg-inset-group" style={{ padding: '12px 16px' }}>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                    自定义 agy.exe 路径
+                    <input
+                      className="qg-input"
+                      placeholder="留空自动检测"
+                      value={dashboard.settings.agy_path ?? ''}
+                      onChange={(e) => void updateSettings({ agy_path: e.target.value.trim() || null })}
+                    />
+                  </label>
+                </div>
+              </>
+            )}
+
+            {tab === 'notifications' && (
+              <>
+                <h1 style={{ fontSize: 22, fontWeight: 700, margin: '0 0 2px', letterSpacing: '-0.025em' }}>
+                  通知
+                </h1>
+
+                <div className="qg-section-label">数据同步</div>
+                <div className="qg-inset-group">
+                  <div style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13 }}>
+                    <span>刷新周期</span>
+                    <select
+                      className="qg-select"
+                      value={dashboard.settings.refresh_interval_secs}
+                      onChange={(e) =>
+                        void updateSettings({ refresh_interval_secs: Number(e.target.value) })
+                      }
+                    >
+                      <option value={120}>每 2 分钟</option>
+                      <option value={300}>每 5 分钟</option>
+                      <option value={600}>每 10 分钟</option>
+                      <option value={900}>每 15 分钟</option>
+                    </select>
+                  </div>
+                  <div className="qg-inset-divider-full" />
+                  <div style={{ padding: '12px 16px' }}>
+                    <SettingToggle
+                      label="开机自启"
+                      checked={dashboard.settings.autostart}
+                      onChange={(v) => void updateSettings({ autostart: v })}
+                    />
+                  </div>
+                </div>
+
+                <div className="qg-section-label">提醒通知</div>
+                <div className="qg-inset-group">
+                  <div style={{ padding: '12px 16px' }}>
+                    <SettingToggle
+                      label="低额度提醒"
+                      checked={dashboard.settings.notify_low_quota}
+                      onChange={(v) => void updateSettings({ notify_low_quota: v })}
+                    />
+                  </div>
+                  <div className="qg-inset-divider-full" />
+                  <div style={{ padding: '12px 16px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-secondary)' }}>
+                      预警阈值 (%)
+                      <input
+                        className="qg-input tabular-nums"
+                        type="number"
+                        min={5}
+                        max={60}
+                        value={dashboard.settings.low_quota_warning_pct}
+                        onChange={(e) =>
+                          void updateSettings({ low_quota_warning_pct: Number(e.target.value) })
+                        }
+                      />
+                    </label>
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-secondary)' }}>
+                      危急阈值 (%)
+                      <input
+                        className="qg-input tabular-nums"
+                        type="number"
+                        min={1}
+                        max={25}
+                        value={dashboard.settings.low_quota_critical_pct}
+                        onChange={(e) =>
+                          void updateSettings({ low_quota_critical_pct: Number(e.target.value) })
+                        }
+                      />
+                    </label>
+                  </div>
+                  <div className="qg-inset-divider-full" />
+                  <div style={{ padding: '12px 16px' }}>
+                    <SettingToggle
+                      label="额度重置提醒"
+                      checked={dashboard.settings.notify_reset}
+                      onChange={(v) => void updateSettings({ notify_reset: v })}
+                    />
+                  </div>
+                </div>
+              </>
+            )}
+
+            {tab === 'bridge' && (
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+                  <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0, letterSpacing: '-0.025em' }}>
+                    网页桥接
+                  </h1>
+                  <span
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 540,
+                      color: dashboard.bridge_registered ? 'var(--quota-ok)' : 'var(--text-tertiary)',
+                    }}
+                  >
+                    {dashboard.bridge_registered ? '已注册' : '未注册'}
+                  </span>
+                </div>
+
+                <div className="qg-inset-group" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: 13 }}>
+                  <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.6 }}>
+                    仅用于读取 Gemini App 与 Grok 网页端数字额度，Cookie 与 Token 不离开浏览器。扩展 ID：<code>bedomcgdflemoikefopdhhggdkjcebbj</code>。
+                  </p>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <Button variant="filled" size="sm" className="qg-primary-btn" onClick={() => void handleRegisterBridge()}>
+                      注册本地桥接
+                    </Button>
+                    <Button size="sm" icon={<FolderOpen size={13} />} onClick={() => void invoke('open_bridge_folder')}>
+                      打开扩展目录
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="qg-section-label">配置步骤</div>
+                <div className="qg-inset-group" style={{ padding: '16px 18px' }}>
+                  <div className="qg-step-rail">
+                    {bridgeSteps.map((step, i) => (
+                      <div key={step.title} className="qg-step-item">
+                        <span className="qg-step-node tabular-nums">{i + 1}</span>
+                        <div style={{ paddingTop: 1 }}>
+                          <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
+                            {step.title}
+                          </div>
+                          <div style={{ fontSize: 12, color: 'var(--text-tertiary)', lineHeight: 1.5, marginTop: 2 }}>
+                            {step.detail}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {tab === 'about' && (
+              <>
+                <h1 style={{ fontSize: 22, fontWeight: 700, margin: '0 0 16px', letterSpacing: '-0.025em' }}>
+                  关于
+                </h1>
+                <div className="qg-inset-group" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div style={{ fontSize: 15, fontWeight: 680 }}>QuotaGlass v0.2.0</div>
+                  <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.6 }}>
+                    Windows 11 液态玻璃多 AI 额度监控悬浮组件，基于 Tauri 2、Rust、React 19、Motion 与 Glisse 构建，MIT 开源许可。所有凭证仅存储于 Windows 凭据管理器。
+                  </p>
+                  <div style={{ height: '0.5px', background: 'var(--glass-border-subtle)' }} />
+                  <div style={{ fontSize: 12, color: 'var(--text-tertiary)', lineHeight: 1.8 }}>
+                    <div>UI 材质：0kzh/glisse (MIT)</div>
+                    <div>停靠与 CLI 参考：SeptYagu/codex-usage-overlay (MIT)</div>
+                    <div>协议与桥接参考：JoshuaWang2211/ai-quota-deck、steipete/CodexBar、akiiwa-games/usage-float (MIT)</div>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
         </main>
       </div>
     </div>
@@ -1090,7 +1155,7 @@ function SettingToggle({
   onChange: (value: boolean) => void;
 }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12.5, gap: 12 }}>
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13, gap: 12 }}>
       <span>{label}</span>
       <Switch aria-label={label} checked={checked} onCheckedChange={onChange} />
     </div>
