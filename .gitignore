@@ -1,0 +1,11 @@
+node_modules/
+dist/
+releases/
+src-tauri/target/
+src-tauri/sidecars/
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+.env
+.env.*

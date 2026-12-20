@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "QuotaGlass Browser Bridge",
+  "version": "0.2.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAocpbh0+DW3SBv8livgc5/m7ynkw2eDAnVyDRV90zeXxyKmn6ZMrt5a7MuOd3k3wHDtV/uKFPc0PDthNOo8PK1pMcgpK0VbOTxuLODw6R+7m9JqIi+OPaiSosJuKQPSvZMl2+eHC5V+bXzrU6DcHfKqzkQvFcLq8ZraaB087JBS4b/TRG7MFK4IbgPq/qRFUF675zeDqxWrkCFx/S4kXF4i/d/MgbChRxHZWtIfC4YTWYXVk4SWv+rM6fVClz/hOWKcyKudBKVWCHsCNi0XxjyGxL9dQras7dsFponzntxc1TSIgsW1a6uZI6SUSxGS/5nKhXXxU9mJ1GNkLKCPzEOwIDAQAB",
+  "description": "Optional companion extension that relays Gemini Web (/u/N) and Grok Web quota numbers only via Native Messaging. No cookies or tokens ever leave the tab.",
+  "permissions": ["storage", "alarms", "tabs"],
+  "optional_permissions": ["nativeMessaging"],
+  "host_permissions": ["https://gemini.google.com/*", "https://grok.com/*"],
+  "background": {
+    "service_worker": "src/background.js"
+  },
+  "action": {
+    "default_title": "QuotaGlass Bridge — 点击授予本地通信权限"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://gemini.google.com/*"],
+      "js": ["src/gemini-interceptor.js"],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://gemini.google.com/*"],
+      "js": ["src/gemini-parser.js", "src/gemini.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://grok.com/*"],
+      "js": ["src/grok-parser.js", "src/grok.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
