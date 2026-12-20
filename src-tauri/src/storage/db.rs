@@ -217,7 +217,107 @@ impl Database {
                 [],
             );
         }
+
+        // v0.7.1 one-time migration: raise legacy frosted opacity defaults (0.88 / 0.96) -> 0.985
+        // so sharp OS text behind transparent frameless WebView2 windows cannot bleed through.
+        let opacity_v2_migrated: bool = conn
+            .query_row(
+                "SELECT 1 FROM app_settings WHERE key = 'migrated_glass_opacity_v2'",
+                [],
+                |_| Ok(true),
+            )
+            .unwrap_or(false);
+        if !opacity_v2_migrated {
+            if let Ok(raw) = conn.query_row(
+                "SELECT value_json FROM app_settings WHERE key = 'main'",
+                [],
+                |row| row.get::<_, String>(0),
+            ) {
+                if let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                    if let Some(obj) = val.as_object_mut() {
+                        if let Some(op) = obj.get("glass_opacity").and_then(|v| v.as_f64()) {
+                            if op <= 0.965
+                                && ((op - 0.88).abs() < 0.005 || (op - 0.96).abs() < 0.005)
+                            {
+                                obj.insert("glass_opacity".into(), serde_json::json!(0.985));
+                                let _ = conn.execute(
+                                    "UPDATE app_settings SET value_json = ?1 WHERE key = 'main'",
+                                    params![val.to_string()],
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            let _ = conn.execute(
+                "INSERT OR IGNORE INTO app_settings (key, value_json) VALUES ('migrated_glass_opacity_v2', 'true')",
+                [],
+            );
+        }
         Ok(())
+    }
+
+    /// v0.7.1 one-time upgrade cleanup: remove unconfigured legacy v0.1 seeded placeholders
+    /// (`openai-1`, `google-1`, `google-2`, `google-3`) when they have no email, no snapshots,
+    /// and no credentials stored in Windows Credential Manager. Never touches user-created IDs.
+    pub fn prune_legacy_seeded_placeholders<F>(&self, has_secret: F) -> Result<usize>
+    where
+        F: Fn(&str) -> bool,
+    {
+        let conn = self.conn.lock().unwrap();
+        let already_done: bool = conn
+            .query_row(
+                "SELECT 1 FROM app_settings WHERE key = 'migrated_prune_seeded_placeholders_v1'",
+                [],
+                |_| Ok(true),
+            )
+            .unwrap_or(false);
+        if already_done {
+            return Ok(0);
+        }
+
+        let candidates: Vec<(String, Option<String>)> = {
+            let mut stmt = conn.prepare(
+                "SELECT id, email FROM accounts WHERE id IN ('openai-1', 'google-1', 'google-2', 'google-3')",
+            )?;
+            let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            let mut out = Vec::new();
+            for r in rows {
+                out.push(r?);
+            }
+            out
+        };
+
+        let mut removed = 0usize;
+        for (id, email) in candidates {
+            let has_email = email
+                .as_deref()
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false);
+            if has_email {
+                continue;
+            }
+            let snapshot_count: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM quota_snapshots WHERE account_id = ?1",
+                    params![id],
+                    |row| row.get(0),
+                )
+                .unwrap_or(0);
+            if snapshot_count > 0 {
+                continue;
+            }
+            if has_secret(&id) {
+                continue;
+            }
+            removed += conn.execute("DELETE FROM accounts WHERE id = ?1", params![id])?;
+        }
+
+        conn.execute(
+            "INSERT OR IGNORE INTO app_settings (key, value_json) VALUES ('migrated_prune_seeded_placeholders_v1', 'true')",
+            [],
+        )?;
+        Ok(removed)
     }
 
     pub fn open_default() -> Result<Self> {
@@ -565,5 +665,90 @@ mod tests {
 
         drop(db);
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn prunes_only_unconfigured_legacy_seeded_placeholders() {
+        let path = std::env::temp_dir().join(format!("qg_prune_{}.db", uuid::Uuid::new_v4()));
+        let db = Database::open(&path).unwrap();
+
+        let mk = |id: &str, kind: AccountKind, label: &str, email: Option<&str>, sort: i32| {
+            AccountConfig {
+                id: id.into(),
+                kind,
+                label: label.into(),
+                email: email.map(ToString::to_string),
+                plan_label: None,
+                enabled: true,
+                sort_order: sort,
+                google_browser_slot: None,
+                agy_mode: AgyMode::Auto,
+                agy_profile_dir: None,
+                enable_legacy_gemini_cli: false,
+                region: None,
+                custom_endpoint: None,
+                custom_json_path: None,
+                custom_unit: None,
+            }
+        };
+
+        // Connected legacy row (has email)
+        db.upsert_account(&mk("openai-1", AccountKind::OpenAi, "ChatGPT", Some("a@example.com"), 0)).unwrap();
+        // Legacy row kept because caller reports a stored secret
+        db.upsert_account(&mk("google-1", AccountKind::Google, "Gemini", None, 1)).unwrap();
+        // Unconfigured legacy placeholders -> should be pruned
+        db.upsert_account(&mk("google-2", AccountKind::Google, "Gemini 2", None, 2)).unwrap();
+        db.upsert_account(&mk("google-3", AccountKind::Google, "Gemini 3", None, 3)).unwrap();
+        // Custom user-created unconfigured account -> must NEVER be pruned
+        db.upsert_account(&mk("google-custom-123", AccountKind::Google, "Gemini 4", None, 4)).unwrap();
+
+        let removed = db
+            .prune_legacy_seeded_placeholders(|id| id == "google-1")
+            .unwrap();
+        assert_eq!(removed, 2);
+
+        let remaining: Vec<String> = db
+            .list_accounts()
+            .unwrap()
+            .into_iter()
+            .map(|a| a.id)
+            .collect();
+        assert_eq!(
+            remaining,
+            vec!["openai-1", "google-1", "google-custom-123"]
+        );
+
+        // Second run is a no-op even if secret check now returns false.
+        let removed_again = db.prune_legacy_seeded_placeholders(|_| false).unwrap();
+        assert_eq!(removed_again, 0);
+        assert_eq!(db.list_accounts().unwrap().len(), 3);
+
+        // Legacy row with snapshot (no email, no secret) is also preserved on a fresh DB.
+        let path2 = std::env::temp_dir().join(format!("qg_prune_snap_{}.db", uuid::Uuid::new_v4()));
+        let db2 = Database::open(&path2).unwrap();
+        db2.upsert_account(&mk("google-2", AccountKind::Google, "Gemini 2", None, 0)).unwrap();
+        db2.save_snapshot(
+            "google-2",
+            &ServiceQuota {
+                service_id: "antigravity".into(),
+                display_name: "Antigravity".into(),
+                status: QuotaStatus::Cached,
+                provenance: QuotaProvenance::LocalCli,
+                status_reason: None,
+                windows: Vec::new(),
+                models: Vec::new(),
+                credits: None,
+                shared_note: None,
+                fetched_at: 1000,
+            },
+        )
+        .unwrap();
+        assert_eq!(db2.prune_legacy_seeded_placeholders(|_| false).unwrap(), 0);
+        assert_eq!(db2.list_accounts().unwrap().len(), 1);
+
+        drop(db);
+        drop(db2);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&path2);
     }
 }

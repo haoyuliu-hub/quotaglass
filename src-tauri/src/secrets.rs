@@ -214,33 +214,47 @@ pub fn has_api_key_secret(kind_tag: &str, account_id: &str) -> bool {
     matches!(load_api_key_secret(kind_tag, account_id), Ok(Some(_)))
 }
 
+const API_KEY_TAGS: &[&str] = &[
+    "grok",
+    "copilot",
+    "cursor",
+    "zhipu",
+    "mini_max",
+    "deep_seek",
+    "open_router",
+    "moonshot",
+    "silicon_flow",
+    "one_api",
+    "open_ai_api",
+    "anthropic_api",
+    "mistral",
+    "perplexity",
+    "together",
+    "muse",
+    "manus",
+    "poe",
+    "xai_api",
+    "eleven_labs",
+    "custom",
+];
+
+pub fn has_any_account_secret(account_id: &str) -> bool {
+    if has_openai_secret(account_id)
+        || has_google_secret(account_id)
+        || has_claude_secret(account_id)
+    {
+        return true;
+    }
+    API_KEY_TAGS
+        .iter()
+        .any(|tag| has_api_key_secret(tag, account_id))
+}
+
 pub fn delete_all_secrets_for_account(account_id: &str) {
     let _ = delete_openai_secret(account_id);
     let _ = delete_google_secret(account_id);
     let _ = delete_claude_secret(account_id);
-    for tag in [
-        "grok",
-        "copilot",
-        "cursor",
-        "zhipu",
-        "mini_max",
-        "deep_seek",
-        "open_router",
-        "moonshot",
-        "silicon_flow",
-        "one_api",
-        "open_ai_api",
-        "anthropic_api",
-        "mistral",
-        "perplexity",
-        "together",
-        "muse",
-        "manus",
-        "poe",
-        "xai_api",
-        "eleven_labs",
-        "custom",
-    ] {
+    for tag in API_KEY_TAGS {
         let _ = delete_api_key_secret(tag, account_id);
     }
 }

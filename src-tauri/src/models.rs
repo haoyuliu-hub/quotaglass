@@ -377,7 +377,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             theme: ThemeMode::System,
-            glass_opacity: 0.96,
+            glass_opacity: 0.985,
             enable_refraction: true,
             compact_default: false,
             expand_trigger: ExpandTrigger::Click,

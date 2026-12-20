@@ -34,6 +34,7 @@ pub struct AppState {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let db = Database::open_default().expect("failed to initialize SQLite database");
+    let _ = db.prune_legacy_seeded_placeholders(secrets::has_any_account_secret);
 
     let settings = db.load_settings();
     // Zero-click startup auto-discovery (read-only on local tool configs/env vars;

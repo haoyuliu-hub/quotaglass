@@ -1,6 +1,6 @@
 :root {
   --font-sans: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
-  --glass-opacity: 0.96;
+  --glass-opacity: 0.985;
 
   /* 0kzh/glisse Optical Liquid Glass Tokens (Dark — Apple Obsidian) */
   --lg-corner-shape: squircle;

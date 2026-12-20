@@ -124,6 +124,7 @@ export function CollapsedPill({
             cursor: isDragging ? 'grabbing' : 'pointer',
             padding: '9px 4px',
             backgroundColor: 'var(--glass-bg)',
+            backgroundImage: 'var(--glass-sheen)',
             border: '1px solid var(--glass-border)',
             boxShadow: outerShadow,
           }}
@@ -229,6 +230,7 @@ export function CollapsedPill({
           padding: '0 10px',
           cursor: isDragging ? 'grabbing' : 'pointer',
           backgroundColor: 'var(--glass-bg)',
+          backgroundImage: 'var(--glass-sheen)',
           border: '1px solid var(--glass-border)',
           boxShadow: outerShadow,
         }}

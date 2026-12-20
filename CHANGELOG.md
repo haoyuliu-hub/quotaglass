@@ -2,6 +2,15 @@
 
 All notable changes to **QuotaGlass** are documented in this file.
 
+## [0.7.1] - 2026-12-20
+
+### Fixed
+- **Pruned legacy unconfigured default placeholders on upgrade**: added a one-time idempotent SQLite migration (`migrated_prune_seeded_placeholders_v1`) that deletes legacy v0.1 seeded placeholder rows (`openai-1`, `google-1`, `google-2`, `google-3`) only when they have no email, no cached snapshots, and no credentials in Windows Credential Manager (`secrets::has_any_account_secret`). Connected accounts and any user-created custom account IDs are always preserved.
+- **Reduced unblurred desktop text bleed on Windows WebView2**: raised default `glass_opacity` from `0.96` to `0.985` (with one-time migration `migrated_glass_opacity_v2` for prior `0.88`/`0.96` defaults), raised the Settings opacity slider maximum to `99%`, and layered explicit `--glass-sheen` highlights onto both `CollapsedPill` and `ExpandedIsland` `<Glass>` surfaces.
+
+### Changed
+- **Actionable optional web-bridge row**: clicking `未开启 ›` on an unconfigured secondary service (such as `Gemini App / 网页端`) inside an active account card now jumps straight to that account's Settings drawer.
+
 ## [0.7.0] - 2026-12-20
 
 ### Fixed

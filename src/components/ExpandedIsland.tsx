@@ -140,6 +140,7 @@ export function ExpandedIsland({
           flexDirection: 'column',
           overflow: 'hidden',
           backgroundColor: 'var(--glass-bg)',
+          backgroundImage: 'var(--glass-sheen)',
           border: '1px solid var(--glass-border)',
           cursor: isDragging ? 'grabbing' : 'default',
           boxShadow: 'var(--island-outer-shadow), inset 0 1px 0 var(--glass-rim-top), inset 0 -1px 0 var(--glass-rim-bottom)',
@@ -497,6 +498,7 @@ export function ExpandedIsland({
                       showDivider={idx < connectedAccounts.length - 1}
                       expandedModels={expandedModels}
                       onToggleModel={toggleModelDrawer}
+                      onOpenSettings={onOpenSettings}
                     />
                   ))}
 
@@ -640,12 +642,14 @@ function ActiveAccountSection({
   showDivider,
   expandedModels,
   onToggleModel,
+  onOpenSettings,
 }: {
   account: AccountState;
   nowUnix: number;
   showDivider: boolean;
   expandedModels: Record<string, boolean>;
   onToggleModel: (key: string) => void;
+  onOpenSettings: (focusAccountId?: string) => void;
 }) {
   const meta = PROVIDER_META[account.config.kind];
   const summary = extractAccountRings(account);
@@ -767,6 +771,7 @@ function ActiveAccountSection({
             )}
             modelsOpen={Boolean(expandedModels[`${account.config.id}:${svc.service_id}`])}
             onToggleModels={() => onToggleModel(`${account.config.id}:${svc.service_id}`)}
+            onConfigure={() => onOpenSettings(account.config.id)}
           />
         ))}
       </div>
@@ -888,6 +893,7 @@ function ServiceSection({
   hasOtherLive,
   modelsOpen,
   onToggleModels,
+  onConfigure,
 }: {
   service: ServiceQuota;
   nowUnix: number;
@@ -895,6 +901,7 @@ function ServiceSection({
   hasOtherLive: boolean;
   modelsOpen: boolean;
   onToggleModels: () => void;
+  onConfigure: () => void;
 }) {
   const lowest = serviceLowestRemaining(service);
   const tone = quotaTone(lowest, service.status);
@@ -934,19 +941,39 @@ function ServiceSection({
         >
           {shortServiceName(service.display_name)}
         </span>
-        {/* Similarity law: static provenance text is borderless (not pill-shaped like a button) */}
-        <span
-          title={compactUnavailable ? (service.status_reason ?? undefined) : undefined}
-          style={{
-            fontSize: 10.5,
-            fontWeight: 520,
-            color: statusColor,
-            whiteSpace: 'nowrap',
-            flexShrink: 0,
-          }}
-        >
-          {compactUnavailable ? '未开启' : provenanceLabel(service.provenance, service.status)}
-        </span>
+        {/* Similarity law: static provenance text is borderless; unconfigured optional service links to Settings */}
+        {compactUnavailable && service.provenance === 'none' ? (
+          <button
+            type="button"
+            className="qg-link-btn"
+            title={service.status_reason ?? '点击前往设置开启'}
+            onClick={(e) => {
+              e.stopPropagation();
+              onConfigure();
+            }}
+            style={{
+              fontSize: 10.5,
+              fontWeight: 520,
+              color: 'var(--text-tertiary)',
+              padding: '0 2px',
+            }}
+          >
+            未开启 ›
+          </button>
+        ) : (
+          <span
+            title={compactUnavailable ? (service.status_reason ?? undefined) : undefined}
+            style={{
+              fontSize: 10.5,
+              fontWeight: 520,
+              color: statusColor,
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
+          >
+            {compactUnavailable ? '未开启' : provenanceLabel(service.provenance, service.status)}
+          </span>
+        )}
       </div>
 
       {service.windows.length > 0 && (

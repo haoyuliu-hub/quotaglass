@@ -270,7 +270,7 @@ export function applyThemeWithSuppression(
   root.setAttribute('data-theme', resolved);
   root.setAttribute('data-glisse-refraction', enableRefraction ? 'on' : 'off');
   if (typeof glassOpacity === 'number' && Number.isFinite(glassOpacity)) {
-    root.style.setProperty('--glass-opacity', String(Math.max(0.45, Math.min(0.96, glassOpacity))));
+    root.style.setProperty('--glass-opacity', String(Math.max(0.45, Math.min(0.99, glassOpacity))));
   }
   void root.offsetHeight;
   requestAnimationFrame(() => {
