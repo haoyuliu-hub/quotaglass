@@ -204,10 +204,54 @@ body.settings-mode #root {
 }
 
 .settings-card-glass {
-  border-radius: 20px;
+  border-radius: 16px;
   background: var(--settings-card-bg);
   border: 1px solid var(--glass-border);
-  box-shadow: inset 0 1px 0 var(--glass-rim-top);
+  box-shadow: var(--settings-card-shadow);
+  transition-property: background-color, border-color;
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
+}
+
+.qg-ghost-danger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-tertiary);
+  border-radius: 8px;
+  cursor: pointer;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  transition-property: background-color, color, border-color;
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
+}
+
+.qg-ghost-danger:hover {
+  background: var(--quota-crit-soft);
+  color: var(--quota-crit);
+}
+
+.qg-disclosure-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  padding: 13px 16px;
+  cursor: pointer;
+  text-align: left;
+  border-radius: 16px;
+}
+
+.qg-disclosure-row:hover {
+  background: var(--glass-surface);
 }
 
 @media (prefers-reduced-motion: reduce) {

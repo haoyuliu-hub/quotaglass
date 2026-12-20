@@ -544,7 +544,10 @@ function ServiceRow({
         border: '1px solid var(--glass-border-subtle)',
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+      <div
+        title={service.shared_note ?? undefined}
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
+      >
         <span
           style={{
             fontSize: 11.5,
@@ -589,12 +592,6 @@ function ServiceRow({
               ? `${service.credits.balance_display ? ' · ' : ''}重置卡 ${service.credits.reset_credits_available}`
               : ''}
           </span>
-        </div>
-      )}
-
-      {service.shared_note && (
-        <div style={{ fontSize: 10.2, color: 'var(--text-tertiary)', lineHeight: 1.38 }}>
-          {service.shared_note}
         </div>
       )}
 
