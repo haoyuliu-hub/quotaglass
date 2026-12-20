@@ -1,6 +1,166 @@
-import type { AccountState, QuotaProvenance, QuotaStatus, ServiceQuota, ThemeMode } from '../types';
+import type { AccountState, QuotaProvenance, QuotaStatus, QuotaWindow, ServiceQuota, ThemeMode } from '../types';
 
 export type QuotaTone = 'ok' | 'warn' | 'crit' | 'muted';
+export type AccountRingMode = 'dual' | 'single' | 'balance' | 'inactive';
+
+export interface RingMetric {
+  percent: number;
+  label: string;
+  resetsAt: number | null;
+  sourceLabel: string;
+}
+
+export interface AccountRingSummary {
+  mode: AccountRingMode;
+  status: QuotaStatus;
+  outer: RingMetric | null;
+  inner: RingMetric | null;
+  worstPercent: number | null;
+}
+
+const SHORT_WINDOW_MAX_SECS = 43_200; // <= 12h (covers 1h/3h/5h/6h/8h; excludes 24h daily)
+const WEEKLY_MIN_SECS = 172_800; // >= 2d
+const WEEKLY_MAX_SECS = 1_209_600; // <= 14d (prefers true 7d/weekly over 30d MCP tool limit)
+const SHORT_FALLBACK_RE = /(5h|five_hour|5\s*小时|短周期|session)/i;
+const WEEKLY_FALLBACK_RE = /(7d|week|seven_day|周|长周期)/i;
+const MONTHLY_FALLBACK_RE = /(30d|month|月度|本月)/i;
+
+export function classifyWindow(w: QuotaWindow): 'short' | 'weekly' | 'monthly' | 'other' {
+  const s = w.window_seconds;
+  if (s != null && Number.isFinite(s) && s > 0) {
+    if (s <= SHORT_WINDOW_MAX_SECS) return 'short';
+    if (s >= WEEKLY_MIN_SECS && s <= WEEKLY_MAX_SECS) return 'weekly';
+    if (s > WEEKLY_MAX_SECS) return 'monthly';
+    return 'other';
+  }
+  const haystack = `${w.id} ${w.label}`;
+  if (SHORT_FALLBACK_RE.test(haystack)) return 'short';
+  if (WEEKLY_FALLBACK_RE.test(haystack)) return 'weekly';
+  if (MONTHLY_FALLBACK_RE.test(haystack)) return 'monthly';
+  return 'other';
+}
+
+export function isShortWindow(w: QuotaWindow): boolean {
+  return classifyWindow(w) === 'short';
+}
+
+export function extractAccountRings(account: AccountState): AccountRingSummary {
+  const activeServices = account.services.filter(
+    (svc) => svc.status === 'live' || svc.status === 'cached',
+  );
+  const effectiveStatus: QuotaStatus = activeServices.some((s) => s.status === 'live')
+    ? 'live'
+    : activeServices.length > 0
+      ? 'cached'
+      : account.connected
+        ? 'unavailable'
+        : 'auth_required';
+
+  let bestShort: RingMetric | null = null;
+  let bestWeekly: RingMetric | null = null;
+  let bestMonthly: RingMetric | null = null;
+
+  const pickLower = (cur: RingMetric | null, w: QuotaWindow, shortTag: string): RingMetric => {
+    const candidate: RingMetric = {
+      percent: w.remaining_percent,
+      label: shortTag,
+      resetsAt: w.resets_at ?? null,
+      sourceLabel: w.label,
+    };
+    if (!cur || candidate.percent < cur.percent) return candidate;
+    if (
+      candidate.percent === cur.percent &&
+      candidate.resetsAt &&
+      (!cur.resetsAt || candidate.resetsAt < cur.resetsAt)
+    ) {
+      return candidate;
+    }
+    return cur;
+  };
+
+  for (const svc of activeServices) {
+    for (const w of svc.windows) {
+      if (!Number.isFinite(w.remaining_percent)) continue;
+      const bucket = classifyWindow(w);
+      if (bucket === 'short') {
+        const hrs = w.window_seconds ? Math.max(1, Math.round(w.window_seconds / 3600)) : 5;
+        bestShort = pickLower(bestShort, w, `${hrs}h`);
+      } else if (bucket === 'weekly') {
+        bestWeekly = pickLower(bestWeekly, w, '周');
+      } else if (bucket === 'monthly') {
+        bestMonthly = pickLower(bestMonthly, w, '月');
+      }
+    }
+  }
+
+  const bestLong = bestWeekly ?? bestMonthly;
+  if (bestShort && bestLong) {
+    return {
+      mode: 'dual',
+      status: effectiveStatus,
+      outer: bestShort,
+      inner: bestLong,
+      worstPercent: Math.min(bestShort.percent, bestLong.percent),
+    };
+  }
+
+  if (account.lowest_remaining != null && Number.isFinite(account.lowest_remaining)) {
+    const primary = bestShort ?? bestLong;
+    return {
+      mode: 'single',
+      status: effectiveStatus,
+      outer: {
+        percent: account.lowest_remaining,
+        label: primary?.label ?? '额度',
+        resetsAt: primary?.resetsAt ?? null,
+        sourceLabel: primary?.sourceLabel ?? '剩余额度',
+      },
+      inner: null,
+      worstPercent: account.lowest_remaining,
+    };
+  }
+
+  if (account.connected && account.balance_display) {
+    return { mode: 'balance', status: effectiveStatus, outer: null, inner: null, worstPercent: null };
+  }
+
+  return { mode: 'inactive', status: effectiveStatus, outer: null, inner: null, worstPercent: null };
+}
+
+export function formatAccountRingTooltip(
+  account: AccountState,
+  summary: AccountRingSummary,
+  nowUnix: number,
+): string {
+  const headerBase = account.config.plan_label && !account.config.label.toLowerCase().includes(account.config.plan_label.toLowerCase())
+    ? `${account.config.label} · ${account.config.plan_label}`
+    : account.config.label;
+  const header = summary.status === 'cached' ? `${headerBase} · 缓存` : headerBase;
+
+  const fmtReset = (ts: number | null) => {
+    const c = formatCountdown(ts, nowUnix);
+    if (!c) return '';
+    return c === '即将重置' ? '（即将重置）' : `（${c}后重置）`;
+  };
+
+  if (summary.mode === 'dual' && summary.outer && summary.inner) {
+    return [
+      header,
+      `外圈 ${summary.outer.label}: ${formatPercent(summary.outer.percent)}${fmtReset(summary.outer.resetsAt)}`,
+      `内圈 ${summary.inner.label}度: ${formatPercent(summary.inner.percent)}${fmtReset(summary.inner.resetsAt)}`,
+    ].join('\n');
+  }
+  if (summary.mode === 'single' && summary.outer) {
+    return [
+      header,
+      `${summary.outer.sourceLabel}: ${formatPercent(summary.outer.percent)}${fmtReset(summary.outer.resetsAt)}`,
+    ].join('\n');
+  }
+  if (summary.mode === 'balance' && account.balance_display) {
+    return `${header}\n当前余额: ${account.balance_display}`;
+  }
+  return `${header} · 未连接（点击展开配置）`;
+}
 
 export function serviceLowestRemaining(service: ServiceQuota): number | null {
   let min: number | null = null;

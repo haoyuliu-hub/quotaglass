@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "QuotaGlass",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "identifier": "com.quotaglass.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -16,7 +16,7 @@
         "label": "island",
         "title": "QuotaGlass",
         "url": "index.html",
-        "width": 264,
+        "width": 173,
         "height": 46,
         "transparent": true,
         "decorations": false,

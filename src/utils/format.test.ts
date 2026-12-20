@@ -3,7 +3,9 @@ import { type AccountKind, type AccountState, PROVIDER_META, nextNaturalAccountL
 import { detectProviderFromToken } from './keyDetect';
 import {
   accountMetricLabel,
+  extractAccountRings,
   filterAccounts,
+  formatAccountRingTooltip,
   formatCountdown,
   formatPercent,
   formatRelativeTime,
@@ -139,5 +141,62 @@ describe('format and multi-account helpers', () => {
     expect(detectProviderFromToken('dca:abc123')?.kind).toBe('muse');
     expect(detectProviderFromToken('foo=1; session_id=xyz789')?.kind).toBe('manus');
     expect(detectProviderFromToken('xai-mgmt-demo')?.kind).toBe('xai_api');
+  });
+
+  it('extracts concentric dual-ring metrics (outer 5h, inner weekly) and ignores 30d MCP when 7d exists', () => {
+    const dual = mockAccount('o1', 'open_ai', 'ChatGPT', 72);
+    dual.services = [
+      {
+        service_id: 'openai_shared',
+        display_name: 'ChatGPT & Codex',
+        status: 'live',
+        provenance: 'official_api',
+        status_reason: null,
+        fetched_at: 1000,
+        models: [],
+        credits: null,
+        shared_note: null,
+        windows: [
+          { id: 'w5', label: '5小时窗口', remaining_percent: 82, used_percent: 18, window_seconds: 18_000, resets_at: 5000, is_shared: true },
+          { id: 'w7', label: '7天窗口', remaining_percent: 72, used_percent: 28, window_seconds: 604_800, resets_at: 90000, is_shared: true },
+          { id: 'mcp30', label: '30天 MCP', remaining_percent: 15, used_percent: 85, window_seconds: 2_592_000, resets_at: 900000, is_shared: false },
+        ],
+      },
+    ];
+    const sumDual = extractAccountRings(dual);
+    expect(sumDual.mode).toBe('dual');
+    expect(sumDual.outer?.label).toBe('5h');
+    expect(sumDual.outer?.percent).toBe(82);
+    expect(sumDual.inner?.label).toBe('周');
+    expect(sumDual.inner?.percent).toBe(72);
+    const tip = formatAccountRingTooltip(dual, sumDual, 1000);
+    expect(tip).toContain('外圈 5h: 82%');
+    expect(tip).toContain('内圈 周度: 72%');
+
+    const single = mockAccount('gr1', 'grok', 'Grok', 90);
+    single.services = [
+      {
+        service_id: 'grok_quota',
+        display_name: 'Grok',
+        status: 'live',
+        provenance: 'official_api',
+        status_reason: null,
+        fetched_at: 1000,
+        models: [],
+        credits: null,
+        shared_note: null,
+        windows: [
+          { id: 'gw', label: '周度池', remaining_percent: 90, used_percent: 10, window_seconds: 604_800, resets_at: 90000, is_shared: true },
+        ],
+      },
+    ];
+    expect(extractAccountRings(single).mode).toBe('single');
+
+    const bal = mockAccount('ds1', 'deep_seek', 'DeepSeek', null, '¥42.50');
+    expect(extractAccountRings(bal).mode).toBe('balance');
+
+    const off = mockAccount('c1', 'claude', 'Claude', null);
+    off.connected = false;
+    expect(extractAccountRings(off).mode).toBe('inactive');
   });
 });

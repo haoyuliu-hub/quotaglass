@@ -150,6 +150,73 @@ impl Database {
                );
             ",
         )?;
+
+        // v0.7 one-time migration: switch legacy default `expand_trigger: "hover"` -> `"click"`.
+        let already_migrated: bool = conn
+            .query_row(
+                "SELECT 1 FROM app_settings WHERE key = 'migrated_click_expand_v1'",
+                [],
+                |_| Ok(true),
+            )
+            .unwrap_or(false);
+        if !already_migrated {
+            if let Ok(raw) = conn.query_row(
+                "SELECT value_json FROM app_settings WHERE key = 'main'",
+                [],
+                |row| row.get::<_, String>(0),
+            ) {
+                if let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                    if let Some(obj) = val.as_object_mut() {
+                        if obj.get("expand_trigger").and_then(|v| v.as_str()) == Some("hover") {
+                            obj.insert("expand_trigger".into(), serde_json::Value::String("click".into()));
+                            let _ = conn.execute(
+                                "UPDATE app_settings SET value_json = ?1 WHERE key = 'main'",
+                                params![val.to_string()],
+                            );
+                        }
+                    }
+                }
+            }
+            let _ = conn.execute(
+                "INSERT OR IGNORE INTO app_settings (key, value_json) VALUES ('migrated_click_expand_v1', 'true')",
+                [],
+            );
+        }
+
+        // v0.7 one-time migration: raise legacy unused default `glass_opacity: 0.88` -> `0.96`
+        // so frosted legibility holds cleanly over text-heavy Windows desktop windows.
+        let opacity_migrated: bool = conn
+            .query_row(
+                "SELECT 1 FROM app_settings WHERE key = 'migrated_glass_opacity_v1'",
+                [],
+                |_| Ok(true),
+            )
+            .unwrap_or(false);
+        if !opacity_migrated {
+            if let Ok(raw) = conn.query_row(
+                "SELECT value_json FROM app_settings WHERE key = 'main'",
+                [],
+                |row| row.get::<_, String>(0),
+            ) {
+                if let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                    if let Some(obj) = val.as_object_mut() {
+                        if let Some(op) = obj.get("glass_opacity").and_then(|v| v.as_f64()) {
+                            if (op - 0.88).abs() < 0.005 {
+                                obj.insert("glass_opacity".into(), serde_json::json!(0.96));
+                                let _ = conn.execute(
+                                    "UPDATE app_settings SET value_json = ?1 WHERE key = 'main'",
+                                    params![val.to_string()],
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            let _ = conn.execute(
+                "INSERT OR IGNORE INTO app_settings (key, value_json) VALUES ('migrated_glass_opacity_v1', 'true')",
+                [],
+            );
+        }
         Ok(())
     }
 

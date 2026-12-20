@@ -205,14 +205,57 @@ body.settings-mode #root {
 }
 
 .tone-ok { color: var(--quota-ok); }
+.tone-short-ok { color: var(--quota-short-ok); }
 .tone-warn { color: var(--quota-warn); }
 .tone-crit { color: var(--quota-crit); }
 .tone-muted { color: var(--quota-muted); }
 
 .bar-fill-ok { background: var(--quota-ok); }
+.bar-fill-short-ok { background: var(--quota-short-ok); }
 .bar-fill-warn { background: var(--quota-warn); }
 .bar-fill-crit { background: var(--quota-crit); }
 .bar-fill-muted { background: var(--quota-muted); }
+
+.qg-pill-shell {
+  transition: transform 140ms cubic-bezier(0.2, 0, 0, 1), border-color 140ms ease;
+}
+
+.qg-pill-shell:hover {
+  transform: scale(1.018);
+  border-color: var(--glass-rim-top);
+}
+
+.qg-pill-ring-item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.qg-pill-ring-item:hover {
+  transform: scale(1.09);
+}
+
+.qg-ring-crit-aura {
+  filter: drop-shadow(0 0 3px rgba(255, 69, 58, 0.45));
+}
+
+.qg-grab-handle {
+  width: 34px;
+  height: 3.5px;
+  border-radius: 999px;
+  background: var(--glass-border);
+  opacity: 0.72;
+  pointer-events: none;
+  transition: opacity 150ms ease, background-color 150ms ease;
+}
+
+.qg-expanded-header:hover .qg-grab-handle {
+  opacity: 1;
+  background: var(--text-tertiary);
+}
 
 .badge-ok { background: var(--quota-ok-soft); color: var(--quota-ok); }
 .badge-warn { background: var(--quota-warn-soft); color: var(--quota-warn); }
@@ -490,7 +533,7 @@ body.settings-mode #root {
 
 @media (prefers-reduced-motion: reduce) {
   .spin-slow, .qg-live-pulse { animation: none; }
-  .glass-icon-btn, .glass-tab, .qg-input, .qg-select, .qg-nav-item, .qg-provider-tile, .qg-link-btn, .qg-ghost-danger {
+  .glass-icon-btn, .glass-tab, .qg-input, .qg-select, .qg-nav-item, .qg-provider-tile, .qg-link-btn, .qg-ghost-danger, .qg-pill-shell, .qg-pill-ring-item {
     transition-duration: 0.01ms !important;
   }
 }

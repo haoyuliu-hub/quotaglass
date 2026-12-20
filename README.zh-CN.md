@@ -39,6 +39,7 @@
 市面上的大多数额度工具要么写死 2～3 个平台，要么仍沿用 2025 年的旧额度拆分方式。**QuotaGlass** 严格对齐 **2026 年末真实订阅架构**，并可从 **1 个账号无缝扩展到 10 个、20 个甚至更多**：
 
 - **不设账号数量上限** — 每个平台均可添加任意数量账号；收缩胶囊自动按最低剩余额度排序并展示 `+N` 溢出角标，展开面板提供平台筛选、搜索框（5+ 账号自动显现）与紧凑 / 详情视图切换。
+- **默认点击展开 + WatchOS 双环胶囊（v0.7.0）** — 默认点击展开（杜绝鼠标划过误触），彻底修复展开态 / 收缩态原生 Win32 拖动与回缩定位，新增 `Esc` / 点击外部自动收起与 **固定按钮**；移除胶囊右侧冗余单一百分比，采用动态宽度 + **双层同心圆环（外圈薄荷青 5h / 内圈翠绿周度）** 与展开头图例联动。
 - **零预置默认账号与自然命名（v0.6.0）** — 首次安装绝不塞入演示账号，仅自动发现本机真实登录的工具；每个 AI 的首个账号不带数字（`ChatGPT`、`Gemini`、`Claude`、`Muse`），第 2 个起依次追加阿拉伯数字（`Gemini 2`、`Gemini 3`、`Gemini 10`）并自动补空位。
 - **多账号 Google Antigravity 与网页桥接修复（v0.6.0）** — 本机 `agy` 按活跃邮箱自动归属并保留其他账号的历史缓存；支持一键导入 Google Cloud `client_secret.json` 解锁无限账号并发实时 OAuth；修复 Chrome 吞掉 `chrome://extensions` 的问题，改为弹出并高亮 `extension` 文件夹、提供持久 3 步拖拽引导及实时 **`扩展已连通 ✓`** 心跳徽章。
 - **内置 24 类 AI 协议 + 通用网关** — 涵盖订阅与编码（OpenAI、Google Gemini / Antigravity、Claude、Cursor、Grok Build/Bot、**Meta Muse Code**、**Cue / Manus**、GitHub Copilot）、国产平台（智谱 GLM / Z.ai、MiniMax、DeepSeek、Moonshot / Kimi & Kimi Code、硅基流动）、海外账单（OpenAI / Anthropic / Mistral / Perplexity / Together Org APIs、**xAI API Console**、**ElevenLabs**）以及 **OpenRouter / Poe / One-API & New-API 网关 / 自定义 HTTPS JSON**。
@@ -126,7 +127,7 @@ flowchart LR
 ## 快速开始
 
 ### 安装使用（Windows 10 / 11 x64）
-前往 [Releases](https://github.com/haoyuliu-hub/quotaglass/releases) 下载 `QuotaGlass_0.6.0_x64-setup.exe`（NSIS，推荐）或 `QuotaGlass_0.6.0_x64_en-US.msi`。
+前往 [Releases](https://github.com/haoyuliu-hub/quotaglass/releases) 下载 `QuotaGlass_0.7.0_x64-setup.exe`（NSIS，推荐）或 `QuotaGlass_0.7.0_x64_en-US.msi`。
 
 首次启动会自动**只读导入**本机 `~/.codex/auth.json`（如存在）到 Windows 凭据管理器，不会修改原文件；其余所有平台与多账号均可在 **设置 → 账号管理** 中自由添加。
 

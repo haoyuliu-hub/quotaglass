@@ -1,8 +1,12 @@
+import { useEffect, useState } from 'react';
 import { Glass } from 'glisse';
-import { Lock } from 'lucide-react';
+import { Lock, WifiOff } from 'lucide-react';
 import { motion } from 'motion/react';
 import { type AccountState, type DockEdge, PROVIDER_META } from '../types';
-import { accountMetricLabel, formatPercent, quotaTone } from '../utils/format';
+import {
+  extractAccountRings,
+  formatAccountRingTooltip,
+} from '../utils/format';
 import { ProviderGlyph } from './BrandIcons';
 import { QuotaRing } from './QuotaRing';
 
@@ -12,7 +16,11 @@ interface CollapsedPillProps {
   clickThrough: boolean;
   isOffline: boolean;
   isRefreshing: boolean;
+  isDragging: boolean;
+  lastGlobalRefresh: number | null;
   onExpand: () => void;
+  onPillMouseEnter: () => void;
+  onPillMouseLeave: () => void;
   onPointerDownDrag: (e: React.PointerEvent) => void;
 }
 
@@ -22,45 +30,82 @@ export function CollapsedPill({
   clickThrough,
   isOffline,
   isRefreshing,
+  isDragging,
+  lastGlobalRefresh,
   onExpand,
+  onPillMouseEnter,
+  onPillMouseLeave,
   onPointerDownDrag,
 }: CollapsedPillProps) {
+  const [nowUnix, setNowUnix] = useState(() => Math.floor(Date.now() / 1000));
+  useEffect(() => {
+    const id = window.setInterval(() => setNowUnix(Math.floor(Date.now() / 1000)), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
   const isVertical = dockedEdge === 'left' || dockedEdge === 'right';
+  const effectiveNow = lastGlobalRefresh ? Math.max(nowUnix, lastGlobalRefresh) : nowUnix;
 
-  // Prioritize accounts with live readings (lowest % first) so the pill surfaces urgent quotas regardless of count.
-  const ordered = [...accounts].sort((a, b) => {
-    const av = a.lowest_remaining ?? 101;
-    const bv = b.lowest_remaining ?? 101;
-    return av - bv;
-  });
+  // Tier 0: active quota accounts (lowest % first), Tier 1: balance-only connected, Tier 2: inactive.
+  const enriched = accounts
+    .map((account) => ({ account, summary: extractAccountRings(account) }))
+    .sort((a, b) => {
+      const rank = (m: typeof a.summary.mode) =>
+        m === 'dual' || m === 'single' ? 0 : m === 'balance' ? 1 : 2;
+      const ra = rank(a.summary.mode);
+      const rb = rank(b.summary.mode);
+      if (ra !== rb) return ra - rb;
+      if (ra === 0) {
+        const av = a.summary.worstPercent ?? 101;
+        const bv = b.summary.worstPercent ?? 101;
+        if (av !== bv) return av - bv;
+      }
+      return a.account.config.sort_order - b.account.config.sort_order;
+    });
 
-  const lowestPct = accounts.reduce<number | null>((acc, item) => {
-    if (item.lowest_remaining == null) return acc;
-    return acc == null ? item.lowest_remaining : Math.min(acc, item.lowest_remaining);
-  }, null);
-  const lowestTone = quotaTone(lowestPct, lowestPct != null ? 'live' : 'unavailable');
+  const hasCrit = enriched.some(
+    (e) =>
+      e.summary.worstPercent != null &&
+      e.summary.worstPercent <= 10 &&
+      (e.summary.status === 'live' || e.summary.status === 'cached'),
+  );
+  const hasConnected = enriched.some((e) => e.summary.mode !== 'inactive');
+
+  const statusDotColor = isRefreshing
+    ? 'var(--accent-focus)'
+    : isOffline
+      ? 'var(--quota-warn)'
+      : hasCrit
+        ? 'var(--quota-crit)'
+        : hasConnected
+          ? 'var(--quota-ok)'
+          : 'var(--quota-muted)';
+
+  const outerShadow =
+    'var(--island-outer-shadow), inset 0 1px 0 var(--glass-rim-top), inset 0 -1px 0 var(--glass-rim-bottom)';
 
   if (isVertical) {
     const maxVisible = 4;
-    const overflow = Math.max(0, ordered.length - maxVisible);
+    const shown = enriched.slice(0, maxVisible);
+    const overflow = Math.max(0, enriched.length - maxVisible);
     return (
       <motion.div
         key="pill-vertical"
         initial={{ opacity: 0, scale: 0.96 }}
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.97 }}
-        whileTap={{ scale: 0.97 }}
-        transition={{ type: 'spring', duration: 0.3, bounce: 0 }}
+        transition={{ type: 'spring', duration: 0.28, bounce: 0 }}
         style={{ width: '100%', height: '100%' }}
       >
         <Glass
           variant="regular"
-          interactive
+          className="qg-pill-shell"
           onPointerDown={onPointerDownDrag}
-          onClick={onExpand}
+          onMouseEnter={onPillMouseEnter}
+          onMouseLeave={onPillMouseLeave}
           role="button"
           tabIndex={0}
-          aria-label="展开 QuotaGlass"
+          aria-label="点击展开 QuotaGlass（拖动移动位置）"
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
@@ -76,50 +121,78 @@ export function CollapsedPill({
             alignItems: 'center',
             justifyContent: 'center',
             gap: 6,
-            cursor: 'grab',
-            padding: '8px 4px',
+            cursor: isDragging ? 'grabbing' : 'pointer',
+            padding: '9px 4px',
             backgroundColor: 'var(--glass-bg)',
             border: '1px solid var(--glass-border)',
-            boxShadow: 'inset 0 1px 0 var(--glass-rim-top), inset 0 -1px 0 var(--glass-rim-bottom)',
+            boxShadow: outerShadow,
           }}
         >
-          {ordered.slice(0, maxVisible).map((acc) => (
-            <div
-              key={acc.config.id}
-              title={`${acc.config.label}: ${accountMetricLabel(acc)}`}
-              style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-            >
-              <QuotaRing
-                percent={acc.lowest_remaining}
-                status={acc.connected ? (acc.lowest_remaining != null ? 'live' : 'unavailable') : 'auth_required'}
-                size={21}
-                strokeWidth={2.5}
-              />
-              <span
-                style={{
-                  position: 'absolute',
-                  color: PROVIDER_META[acc.config.kind].accent,
-                  opacity: acc.connected ? 0.95 : 0.42,
-                  display: 'flex',
-                }}
+          {shown.map(({ account, summary }) => {
+            const isDual = summary.mode === 'dual';
+            return (
+              <div
+                key={account.config.id}
+                className="qg-pill-ring-item"
+                title={formatAccountRingTooltip(account, summary, effectiveNow)}
               >
-                <ProviderGlyph kind={acc.config.kind} size={9} />
-              </span>
-            </div>
-          ))}
+                <QuotaRing
+                  summary={summary}
+                  accentColor={PROVIDER_META[account.config.kind].accent}
+                  size={26}
+                  showCachedDot
+                >
+                  <span
+                    style={{
+                      display: 'flex',
+                      color: PROVIDER_META[account.config.kind].accent,
+                      opacity: summary.mode === 'inactive' ? 0.38 : 0.96,
+                    }}
+                  >
+                    <ProviderGlyph kind={account.config.kind} size={isDual ? 9 : 10.5} />
+                  </span>
+                </QuotaRing>
+              </div>
+            );
+          })}
           {overflow > 0 && (
-            <span className="tabular-nums" style={{ fontSize: 9.5, fontWeight: 650, color: 'var(--text-tertiary)' }}>
+            <span
+              className="tabular-nums"
+              style={{
+                fontSize: 9.5,
+                fontWeight: 650,
+                color: 'var(--text-secondary)',
+                background: 'var(--glass-surface-hover)',
+                border: '1px solid var(--glass-border-subtle)',
+                borderRadius: 999,
+                padding: '1px 5px',
+              }}
+            >
               +{overflow}
             </span>
           )}
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, marginTop: 1 }}>
+            {clickThrough && <Lock size={10} className="tone-warn" aria-label="穿透模式已开启" />}
+            {isOffline && <WifiOff size={10} className="tone-warn" aria-label="离线模式" />}
+            <span
+              className={isRefreshing ? 'qg-live-pulse' : undefined}
+              style={{
+                width: 5.5,
+                height: 5.5,
+                borderRadius: 999,
+                background: statusDotColor,
+                opacity: !isRefreshing && !isOffline && !hasCrit && hasConnected ? 0.78 : 1,
+              }}
+            />
+          </div>
         </Glass>
       </motion.div>
     );
   }
 
   const maxVisible = 5;
-  const shown = ordered.slice(0, maxVisible);
-  const overflow = Math.max(0, ordered.length - maxVisible);
+  const shown = enriched.slice(0, maxVisible);
+  const overflow = Math.max(0, enriched.length - maxVisible);
 
   return (
     <motion.div
@@ -127,18 +200,18 @@ export function CollapsedPill({
       initial={{ opacity: 0, scale: 0.96 }}
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.97 }}
-      whileTap={{ scale: 0.97 }}
-      transition={{ type: 'spring', duration: 0.3, bounce: 0 }}
+      transition={{ type: 'spring', duration: 0.28, bounce: 0 }}
       style={{ width: '100%', height: '100%' }}
     >
       <Glass
         variant="regular"
-        interactive
+        className="qg-pill-shell"
         onPointerDown={onPointerDownDrag}
-        onClick={onExpand}
+        onMouseEnter={onPillMouseEnter}
+        onMouseLeave={onPillMouseLeave}
         role="button"
         tabIndex={0}
-        aria-label="展开 QuotaGlass"
+        aria-label="点击展开 QuotaGlass（拖动移动位置）"
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
@@ -151,65 +224,63 @@ export function CollapsedPill({
           borderRadius: 999,
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 8,
-          padding: '0 13px',
-          cursor: 'grab',
+          justifyContent: 'center',
+          gap: 7,
+          padding: '0 10px',
+          cursor: isDragging ? 'grabbing' : 'pointer',
           backgroundColor: 'var(--glass-bg)',
           border: '1px solid var(--glass-border)',
-          boxShadow: 'inset 0 1px 0 var(--glass-rim-top), inset 0 -1px 0 var(--glass-rim-bottom)',
+          boxShadow: outerShadow,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-          {ordered.length === 0 ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+          {enriched.length === 0 ? (
             <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
               QuotaGlass · 点击添加
             </span>
           ) : (
-            shown.map((acc) => (
-            <div
-              key={acc.config.id}
-              title={`${acc.config.label}: ${accountMetricLabel(acc)}`}
-              style={{
-                position: 'relative',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                width: 23,
-                height: 23,
-                flexShrink: 0,
-              }}
-            >
-              <QuotaRing
-                percent={acc.lowest_remaining}
-                status={acc.connected ? (acc.lowest_remaining != null ? 'live' : 'unavailable') : 'auth_required'}
-                size={23}
-                strokeWidth={2.4}
-              />
-              <span
-                style={{
-                  position: 'absolute',
-                  display: 'flex',
-                  color: PROVIDER_META[acc.config.kind].accent,
-                  opacity: acc.connected ? 0.95 : 0.42,
-                }}
-              >
-                <ProviderGlyph kind={acc.config.kind} size={9.5} />
-              </span>
-            </div>
-          ))
+            shown.map(({ account, summary }) => {
+              const isDual = summary.mode === 'dual';
+              return (
+                <div
+                  key={account.config.id}
+                  className="qg-pill-ring-item"
+                  title={formatAccountRingTooltip(account, summary, effectiveNow)}
+                >
+                  <QuotaRing
+                    summary={summary}
+                    accentColor={PROVIDER_META[account.config.kind].accent}
+                    size={28}
+                    showCachedDot
+                  >
+                    <span
+                      style={{
+                        display: 'flex',
+                        color: PROVIDER_META[account.config.kind].accent,
+                        opacity: summary.mode === 'inactive' ? 0.38 : 0.96,
+                      }}
+                    >
+                      <ProviderGlyph kind={account.config.kind} size={isDual ? 10 : 11} />
+                    </span>
+                  </QuotaRing>
+                </div>
+              );
+            })
           )}
           {overflow > 0 && (
             <span
               className="tabular-nums"
               style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                height: 20,
                 fontSize: 10,
                 fontWeight: 650,
                 color: 'var(--text-secondary)',
                 background: 'var(--glass-surface-hover)',
                 border: '1px solid var(--glass-border-subtle)',
                 borderRadius: 999,
-                padding: '1px 5px',
+                padding: '0 6px',
               }}
             >
               +{overflow}
@@ -217,36 +288,26 @@ export function CollapsedPill({
           )}
         </div>
 
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6,
-            borderLeft: '1px solid var(--glass-border-subtle)',
-            paddingLeft: 9,
-            flexShrink: 0,
-          }}
-        >
-          {clickThrough && <Lock size={11} className="tone-warn" aria-label="穿透模式已开启" />}
-          <span
-            className={`tabular-nums tone-${lowestTone}`}
-            style={{ fontSize: 13, fontWeight: 650, letterSpacing: '-0.02em' }}
-          >
-            {formatPercent(lowestPct)}
-          </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginLeft: 1, flexShrink: 0 }}>
+          {clickThrough && <Lock size={10.5} className="tone-warn" aria-label="穿透模式已开启" />}
+          {isOffline && <WifiOff size={10.5} className="tone-warn" aria-label="离线模式" />}
           <span
             className={isRefreshing ? 'qg-live-pulse' : undefined}
-            style={{
-              width: 5,
-              height: 5,
-              borderRadius: 999,
-              background: isRefreshing
-                ? 'var(--accent-focus)'
+            title={
+              isRefreshing
+                ? '正在同步...'
                 : isOffline
-                  ? 'var(--quota-warn)'
-                  : lowestPct != null
-                    ? 'var(--quota-ok)'
-                    : 'var(--quota-muted)',
+                  ? '离线缓存模式'
+                  : hasCrit
+                    ? '有账号剩余额度低于 10%'
+                    : '点击展开，拖动移动位置'
+            }
+            style={{
+              width: 5.5,
+              height: 5.5,
+              borderRadius: 999,
+              background: statusDotColor,
+              opacity: !isRefreshing && !isOffline && !hasCrit && hasConnected ? 0.78 : 1,
             }}
           />
         </div>

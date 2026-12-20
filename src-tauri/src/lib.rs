@@ -12,10 +12,11 @@ pub mod window;
 use crate::models::{AccountState, AppSettings};
 use crate::storage::db::Database;
 use crate::window::dock::DockManager;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::menu::CheckMenuItem;
-use tauri::Manager;
+use tauri::{Manager, WindowEvent};
 
 pub struct AppState {
     pub db: Database,
@@ -27,6 +28,7 @@ pub struct AppState {
     pub tray_click_through: Arc<Mutex<Option<CheckMenuItem<tauri::Wry>>>>,
     pub tray_fs_hide: Arc<Mutex<Option<CheckMenuItem<tauri::Wry>>>>,
     pub pending_focus_account_id: Arc<Mutex<Option<String>>>,
+    pub drag_move_seq: Arc<AtomicU64>,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -39,6 +41,7 @@ pub fn run() {
     let _ = discovery::scan_and_import_local_credentials(&db, settings.agy_path.as_deref());
 
     let initial_accounts = poller::load_cached_account_states(&db);
+    let initial_account_count = initial_accounts.len();
     let saved_pos = db.load_window_pos();
     let initial_edge = saved_pos.and_then(|p| p.2);
 
@@ -52,6 +55,7 @@ pub fn run() {
         tray_click_through: Arc::new(Mutex::new(None)),
         tray_fs_hide: Arc::new(Mutex::new(None)),
         pending_focus_account_id: Arc::new(Mutex::new(None)),
+        drag_move_seq: Arc::new(AtomicU64::new(0)),
     };
 
     tauri::Builder::default()
@@ -68,6 +72,37 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(app_state)
+        .on_window_event(|window, event| {
+            if window.label() != "island" {
+                return;
+            }
+            if let WindowEvent::Moved(_) = event {
+                let app = window.app_handle().clone();
+                let state = app.state::<AppState>();
+                if state.dock.is_programmatic_move_recent() {
+                    return;
+                }
+                let seq = state.drag_move_seq.fetch_add(1, Ordering::SeqCst) + 1;
+                let seq_arc = state.drag_move_seq.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(180)).await;
+                    while crate::window::win32::is_left_mouse_button_down() {
+                        if seq_arc.load(Ordering::SeqCst) != seq {
+                            return;
+                        }
+                        tokio::time::sleep(Duration::from_millis(75)).await;
+                    }
+                    if seq_arc.load(Ordering::SeqCst) != seq {
+                        return;
+                    }
+                    let st = app.state::<AppState>();
+                    let edge_docking = st.settings.lock().unwrap().edge_docking;
+                    if let Some((x, y, edge)) = st.dock.snap_current_position(&app, edge_docking) {
+                        let _ = st.db.save_window_pos(x, y, edge);
+                    }
+                });
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             commands::get_dashboard_state,
             commands::refresh_now,
@@ -113,8 +148,14 @@ pub fn run() {
                 *state.tray_fs_hide.lock().unwrap() = Some(fs_item);
             }
 
-            // Place island window cleanly with Win32 tool-window styles & saved coordinates.
-            state.dock.apply_initial_placement(&handle, saved_pos);
+            // Place island window cleanly with Win32 tool-window styles, dynamic pill sizing & saved coordinates.
+            state.dock.apply_initial_placement(
+                &handle,
+                saved_pos,
+                initial_account_count,
+                settings.click_through,
+                false,
+            );
             if settings.click_through {
                 if let Some(win) = handle.get_webview_window("island") {
                     if let Some(hwnd) = DockManager::get_hwnd(&win) {

@@ -51,6 +51,13 @@ pub fn build_dashboard_snapshot(app: &AppHandle) -> DashboardState {
 
 pub fn emit_dashboard(app: &AppHandle) {
     let snap = build_dashboard_snapshot(app);
+    let state = app.state::<AppState>();
+    state.dock.sync_pill_size(
+        app,
+        snap.accounts.len(),
+        snap.settings.click_through,
+        snap.is_offline,
+    );
     crate::tray::update_tray_summary(app, &snap.accounts);
     let _ = app.emit("dashboard-updated", &snap);
 }

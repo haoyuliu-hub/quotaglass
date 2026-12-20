@@ -17,7 +17,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, SetWindowLongPtrW,
     SetWindowPos, GWL_EXSTYLE, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    SWP_NOSIZE, SWP_NOZORDER, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 
 #[cfg(windows)]
@@ -86,6 +86,45 @@ pub fn set_click_through(hwnd_raw: isize, enabled: bool) {
 
 #[cfg(not(windows))]
 pub fn set_click_through(_hwnd_raw: isize, _enabled: bool) {}
+
+/// Atomically updates both window position and size in a single Win32 `SetWindowPos` call
+/// so expand/collapse/edge-snap transitions never flash at an intermediate size or position.
+#[cfg(windows)]
+pub fn set_window_bounds(hwnd_raw: isize, x: i32, y: i32, width: i32, height: i32) {
+    let hwnd = HWND(hwnd_raw as *mut _);
+    unsafe {
+        let _ = SetWindowPos(
+            hwnd,
+            HWND(std::ptr::null_mut()),
+            x,
+            y,
+            width,
+            height,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+pub fn set_window_bounds(_hwnd_raw: isize, _x: i32, _y: i32, _width: i32, _height: i32) {}
+
+#[cfg(windows)]
+#[link(name = "user32")]
+extern "system" {
+    fn GetAsyncKeyState(vkey: i32) -> i16;
+}
+
+/// Returns true while the primary (left) mouse button is physically held down.
+#[cfg(windows)]
+pub fn is_left_mouse_button_down() -> bool {
+    const VK_LBUTTON: i32 = 0x01;
+    unsafe { ((GetAsyncKeyState(VK_LBUTTON) as u16) & 0x8000) != 0 }
+}
+
+#[cfg(not(windows))]
+pub fn is_left_mouse_button_down() -> bool {
+    false
+}
 
 #[cfg(windows)]
 pub fn monitor_work_area_for_hwnd(hwnd_raw: isize) -> Option<PhysicalRect> {

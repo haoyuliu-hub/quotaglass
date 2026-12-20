@@ -341,8 +341,8 @@ pub enum ThemeMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ExpandTrigger {
-    #[default]
     Hover,
+    #[default]
     Click,
 }
 
@@ -377,10 +377,10 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             theme: ThemeMode::System,
-            glass_opacity: 0.88,
+            glass_opacity: 0.96,
             enable_refraction: true,
             compact_default: false,
-            expand_trigger: ExpandTrigger::Hover,
+            expand_trigger: ExpandTrigger::Click,
             edge_docking: true,
             fullscreen_auto_hide: true,
             click_through: false,

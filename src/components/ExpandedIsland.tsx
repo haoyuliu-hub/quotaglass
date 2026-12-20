@@ -5,6 +5,8 @@ import { invoke } from '@tauri-apps/api/core';
 import {
   Lock,
   Minimize2,
+  Pin,
+  PinOff,
   Plus,
   RefreshCw,
   ScanSearch,
@@ -22,11 +24,14 @@ import {
 } from '../types';
 import {
   accountMetricLabel,
+  extractAccountRings,
   filterAccounts,
+  formatAccountRingTooltip,
   formatCountdown,
   formatPercent,
   formatRelativeTime,
   formatResetClock,
+  isShortWindow,
   provenanceLabel,
   quotaTone,
   serviceLowestRemaining,
@@ -43,6 +48,9 @@ import { QuotaRing } from './QuotaRing';
 
 interface ExpandedIslandProps {
   dashboard: DashboardState;
+  pinned: boolean;
+  isDragging: boolean;
+  onTogglePin: () => void;
   onRefresh: () => void;
   onOpenSettings: (focusAccountId?: string) => void;
   onCollapse: () => void;
@@ -65,6 +73,9 @@ function isAccountActive(account: AccountState): boolean {
 
 export function ExpandedIsland({
   dashboard,
+  pinned,
+  isDragging,
+  onTogglePin,
   onRefresh,
   onOpenSettings,
   onCollapse,
@@ -120,6 +131,7 @@ export function ExpandedIsland({
     >
       <Glass
         variant="regular"
+        onPointerDown={onPointerDownDrag}
         style={{
           width: '100%',
           height: '100%',
@@ -129,21 +141,37 @@ export function ExpandedIsland({
           overflow: 'hidden',
           backgroundColor: 'var(--glass-bg)',
           border: '1px solid var(--glass-border)',
-          boxShadow: 'inset 0 1px 0 var(--glass-rim-top), inset 0 -1px 0 var(--glass-rim-bottom)',
+          cursor: isDragging ? 'grabbing' : 'default',
+          boxShadow: 'var(--island-outer-shadow), inset 0 1px 0 var(--glass-rim-top), inset 0 -1px 0 var(--glass-rim-bottom)',
         }}
       >
-        {/* Header / drag bar */}
+        {/* Header / drag bar with subtle top-center grab handle */}
         <header
-          onPointerDown={onPointerDownDrag}
+          className="qg-expanded-header"
+          onDoubleClick={(e) => {
+            if ((e.target as HTMLElement).closest('button')) return;
+            onCollapse();
+          }}
           style={{
+            position: 'relative',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            padding: '13px 14px 10px',
+            padding: '15px 14px 10px',
             borderBottom: '1px solid var(--glass-border-subtle)',
-            cursor: 'grab',
+            cursor: isDragging ? 'grabbing' : 'grab',
           }}
         >
+          <span
+            aria-hidden="true"
+            className="qg-grab-handle"
+            style={{
+              position: 'absolute',
+              top: 6,
+              left: '50%',
+              transform: 'translateX(-50%)',
+            }}
+          />
           <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
             <span style={{ fontSize: 13.5, fontWeight: 680, letterSpacing: '-0.02em' }}>
               QuotaGlass
@@ -206,6 +234,24 @@ export function ExpandedIsland({
               aria-label="立即刷新全部额度"
             >
               <RefreshCw size={12.5} className={dashboard.is_refreshing ? 'spin-slow' : ''} />
+            </motion.button>
+            <motion.button
+              whileTap={{ scale: 0.96 }}
+              type="button"
+              className="glass-icon-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                onTogglePin();
+              }}
+              title={pinned ? '取消固定（点击外部自动收起）' : '固定展开（点击外部不收起）'}
+              aria-label={pinned ? '取消固定展开' : '固定展开'}
+              aria-pressed={pinned}
+              style={{
+                color: pinned ? 'var(--accent-focus)' : undefined,
+                background: pinned ? 'var(--glass-surface-hover)' : undefined,
+              }}
+            >
+              {pinned ? <Pin size={12.5} /> : <PinOff size={12.5} />}
             </motion.button>
             <motion.button
               whileTap={{ scale: 0.96 }}
@@ -318,27 +364,35 @@ export function ExpandedIsland({
 
         {/* Search input surfaced automatically for 5+ accounts */}
         {dashboard.accounts.length >= 5 && (
-          <div style={{ padding: '8px 14px 0', position: 'relative' }}>
-            <Search
-              size={12}
-              style={{
-                position: 'absolute',
-                left: 24,
-                top: '50%',
-                transform: 'translateY(-15%)',
-                color: 'var(--text-tertiary)',
-                pointerEvents: 'none',
-              }}
-            />
-            <input
-              type="search"
-              className="qg-input"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="搜索账号名或邮箱..."
-              aria-label="搜索账号"
-              style={{ width: '100%', paddingLeft: 28, paddingTop: 5, paddingBottom: 5, fontSize: 11.5 }}
-            />
+          <div style={{ padding: '8px 14px 0' }}>
+            <div style={{ position: 'relative' }}>
+              <Search
+                size={12}
+                style={{
+                  position: 'absolute',
+                  left: 10,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  color: 'var(--text-tertiary)',
+                  pointerEvents: 'none',
+                }}
+              />
+              <input
+                type="search"
+                className="qg-input"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && searchQuery.trim().length > 0) {
+                    e.stopPropagation();
+                    setSearchQuery('');
+                  }
+                }}
+                placeholder="搜索账号名或邮箱..."
+                aria-label="搜索账号"
+                style={{ width: '100%', paddingLeft: 28, paddingTop: 5, paddingBottom: 5, fontSize: 11.5 }}
+              />
+            </div>
           </div>
         )}
 
@@ -429,7 +483,7 @@ export function ExpandedIsland({
                   {visibleAccounts.map((acc, idx) => (
                     <div key={acc.config.id}>
                       {idx > 0 && <div className="qg-inset-divider" />}
-                      <CompactAccountRow account={acc} onOpenSettings={onOpenSettings} />
+                      <CompactAccountRow account={acc} nowUnix={nowUnix} onOpenSettings={onOpenSettings} />
                     </div>
                   ))}
                 </div>
@@ -486,17 +540,21 @@ export function ExpandedIsland({
 
 function CompactAccountRow({
   account,
+  nowUnix,
   onOpenSettings,
 }: {
   account: AccountState;
+  nowUnix: number;
   onOpenSettings: (focusAccountId?: string) => void;
 }) {
   const meta = PROVIDER_META[account.config.kind];
+  const summary = extractAccountRings(account);
   const metric = accountMetricLabel(account);
-  const tone = quotaTone(
-    account.lowest_remaining,
-    account.lowest_remaining != null ? 'live' : account.balance_display ? 'live' : 'auth_required',
-  );
+  const tone = quotaTone(summary.worstPercent, summary.status);
+  const isDual = summary.mode === 'dual' && summary.outer && summary.inner;
+  const shortTone = summary.outer ? quotaTone(summary.outer.percent, summary.status) : 'muted';
+  const longTone = summary.inner ? quotaTone(summary.inner.percent, summary.status) : 'muted';
+
   return (
     <div
       style={{
@@ -504,13 +562,18 @@ function CompactAccountRow({
         alignItems: 'center',
         justifyContent: 'space-between',
         gap: 8,
-        padding: '10px 13px',
+        minHeight: 46,
+        padding: '8px 13px',
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
-        <span style={{ color: meta.accent, display: 'flex', flexShrink: 0 }}>
-          <ProviderGlyph kind={account.config.kind} size={13.5} />
-        </span>
+        <div title={formatAccountRingTooltip(account, summary, nowUnix)} style={{ display: 'flex', flexShrink: 0 }}>
+          <QuotaRing summary={summary} accentColor={meta.accent} size={26} showCachedDot>
+            <span style={{ color: meta.accent, opacity: summary.mode === 'inactive' ? 0.38 : 0.96, display: 'flex' }}>
+              <ProviderGlyph kind={account.config.kind} size={isDual ? 9 : 10.5} />
+            </span>
+          </QuotaRing>
+        </div>
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 12.5, fontWeight: 580, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {account.config.label}
@@ -521,14 +584,42 @@ function CompactAccountRow({
         </div>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-        {account.lowest_remaining != null ? (
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+        {isDual && summary.outer && summary.inner ? (
           <>
-            <QuotaRing percent={account.lowest_remaining} status="live" size={18} strokeWidth={2.4} />
-            <span className={`tabular-nums tone-${tone}`} style={{ fontSize: 12.5, fontWeight: 650, minWidth: 32, textAlign: 'right' }}>
-              {metric}
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }} className="tabular-nums">
+              <span
+                style={{
+                  width: 5.5,
+                  height: 5.5,
+                  borderRadius: 999,
+                  background: shortTone === 'ok' ? 'var(--quota-short-ok)' : `var(--quota-${shortTone})`,
+                }}
+              />
+              <span style={{ color: 'var(--text-tertiary)' }}>{summary.outer.label}</span>
+              <span className={shortTone === 'ok' ? 'tone-short-ok' : `tone-${shortTone}`} style={{ fontWeight: 640 }}>
+                {formatPercent(summary.outer.percent)}
+              </span>
+            </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }} className="tabular-nums">
+              <span
+                style={{
+                  width: 5.5,
+                  height: 5.5,
+                  borderRadius: 999,
+                  background: `var(--quota-${longTone})`,
+                }}
+              />
+              <span style={{ color: 'var(--text-tertiary)' }}>{summary.inner.label}</span>
+              <span className={`tone-${longTone}`} style={{ fontWeight: 640 }}>
+                {formatPercent(summary.inner.percent)}
+              </span>
             </span>
           </>
+        ) : account.lowest_remaining != null ? (
+          <span className={`tabular-nums tone-${tone}`} style={{ fontSize: 12.5, fontWeight: 650, minWidth: 32, textAlign: 'right' }}>
+            {metric}
+          </span>
         ) : account.balance_display ? (
           <span className="tabular-nums tone-ok" style={{ fontSize: 12.5, fontWeight: 650 }}>
             {account.balance_display}
@@ -557,7 +648,11 @@ function ActiveAccountSection({
   onToggleModel: (key: string) => void;
 }) {
   const meta = PROVIDER_META[account.config.kind];
+  const summary = extractAccountRings(account);
   const showPlan = shouldShowPlanPill(account.config.label, account.config.plan_label);
+  const isDual = summary.mode === 'dual' && summary.outer && summary.inner;
+  const shortTone = summary.outer ? quotaTone(summary.outer.percent, summary.status) : 'muted';
+  const longTone = summary.inner ? quotaTone(summary.inner.percent, summary.status) : 'muted';
 
   return (
     <section
@@ -569,24 +664,16 @@ function ActiveAccountSection({
         borderBottom: showDivider ? '0.5px solid var(--glass-border-subtle)' : 'none',
       }}
     >
-      {/* Account header — borderless & calm */}
+      {/* Unified dual-ring header + passive color-keyed legend */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: 30,
-              height: 30,
-              borderRadius: 9,
-              background: 'var(--glass-surface)',
-              color: meta.accent,
-              flexShrink: 0,
-            }}
-          >
-            <ProviderGlyph kind={account.config.kind} size={15} />
-          </span>
+          <div title={formatAccountRingTooltip(account, summary, nowUnix)} style={{ display: 'flex', flexShrink: 0 }}>
+            <QuotaRing summary={summary} accentColor={meta.accent} size={34} showCachedDot>
+              <span style={{ color: meta.accent, opacity: summary.mode === 'inactive' ? 0.38 : 0.96, display: 'flex' }}>
+                <ProviderGlyph kind={account.config.kind} size={isDual ? 12.5 : 14} />
+              </span>
+            </QuotaRing>
+          </div>
           <div style={{ minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <span style={{ fontSize: 13.5, fontWeight: 640, letterSpacing: '-0.015em' }}>
@@ -612,17 +699,53 @@ function ActiveAccountSection({
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexShrink: 0 }}>
-          {account.lowest_remaining != null ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexShrink: 0 }}>
+          {isDual && summary.outer && summary.inner ? (
             <>
-              <QuotaRing percent={account.lowest_remaining} status="live" size={26} strokeWidth={2.7} />
               <span
-                className={`tabular-nums tone-${quotaTone(account.lowest_remaining, 'live')}`}
-                style={{ fontSize: 14.5, fontWeight: 680, letterSpacing: '-0.02em' }}
+                title={`外圈 ${summary.outer.sourceLabel}`}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}
+                className="tabular-nums"
               >
-                {formatPercent(account.lowest_remaining)}
+                <span
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: 999,
+                    background: shortTone === 'ok' ? 'var(--quota-short-ok)' : `var(--quota-${shortTone})`,
+                  }}
+                />
+                <span style={{ color: 'var(--text-tertiary)', fontWeight: 500 }}>{summary.outer.label}</span>
+                <span className={shortTone === 'ok' ? 'tone-short-ok' : `tone-${shortTone}`} style={{ fontWeight: 660 }}>
+                  {formatPercent(summary.outer.percent)}
+                </span>
+              </span>
+              <span
+                title={`内圈 ${summary.inner.sourceLabel}`}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}
+                className="tabular-nums"
+              >
+                <span
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: 999,
+                    background: `var(--quota-${longTone})`,
+                  }}
+                />
+                <span style={{ color: 'var(--text-tertiary)', fontWeight: 500 }}>{summary.inner.label}</span>
+                <span className={`tone-${longTone}`} style={{ fontWeight: 660 }}>
+                  {formatPercent(summary.inner.percent)}
+                </span>
               </span>
             </>
+          ) : account.lowest_remaining != null ? (
+            <span
+              className={`tabular-nums tone-${quotaTone(account.lowest_remaining, summary.status)}`}
+              style={{ fontSize: 14, fontWeight: 680, letterSpacing: '-0.02em' }}
+            >
+              {formatPercent(account.lowest_remaining)}
+            </span>
           ) : account.balance_display ? (
             <span className="tabular-nums tone-ok" style={{ fontSize: 14, fontWeight: 680 }}>
               {account.balance_display}
@@ -921,9 +1044,11 @@ function WindowBar({
   nowUnix: number;
 }) {
   const tone = quotaTone(w.remaining_percent, status);
+  const shortOk = tone === 'ok' && isShortWindow(w);
   const pct = Math.max(0, Math.min(100, w.remaining_percent));
   const countdown = formatCountdown(w.resets_at, nowUnix);
   const resetClock = formatResetClock(w.resets_at);
+  const isExhausted = (status === 'live' || status === 'cached') && pct <= 0.5;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
@@ -939,20 +1064,32 @@ function WindowBar({
               {countdown === '即将重置' ? '即将重置' : `${countdown}后重置`}
             </span>
           )}
-          <span className={`tabular-nums tone-${tone}`} style={{ fontWeight: 660, minWidth: 34, textAlign: 'right' }}>
+          <span
+            className={`tabular-nums ${shortOk ? 'tone-short-ok' : `tone-${tone}`}`}
+            style={{ fontWeight: 660, minWidth: 34, textAlign: 'right' }}
+          >
             {formatPercent(w.remaining_percent)}
           </span>
         </div>
       </div>
-      <div style={{ height: 6, borderRadius: 999, background: 'var(--glass-track)', overflow: 'hidden' }}>
+      <div
+        style={{
+          height: 5,
+          borderRadius: 999,
+          background: isExhausted ? 'var(--quota-crit-track)' : 'var(--glass-track)',
+          overflow: 'hidden',
+        }}
+      >
         <motion.div
-          className={`bar-fill-${tone}`}
+          className={shortOk ? 'bar-fill-short-ok' : `bar-fill-${tone}`}
           initial={false}
           animate={{ width: `${pct}%` }}
           transition={LIQUID_SPRING}
           style={{
             height: '100%',
+            minWidth: pct > 0.5 ? 5 : 0,
             borderRadius: 999,
+            boxShadow: 'inset 0 0.5px 0 rgba(255, 255, 255, 0.22)',
             transitionProperty: 'background-color',
             transitionDuration: '240ms',
             transitionTimingFunction: 'ease-out',

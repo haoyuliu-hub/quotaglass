@@ -7,7 +7,7 @@
   --lg-press-stretch: normal;
   --lg-blur: 28px;
   --lg-rim-shine: 0.58;
-  --lg-glass: rgba(20, 21, 26, 0.96);
+  --lg-glass: rgba(20, 21, 26, var(--glass-opacity));
   --lg-foreground: rgba(245, 245, 247, 0.96);
   --lg-fill: #0a84ff;
   --lg-on: #30d158;
@@ -15,14 +15,15 @@
   --lg-destructive: #ff453a;
 
   /* Panels are plain, glass is reserved for floating chrome & controls */
-  --glass-bg: rgba(20, 21, 26, 0.96);
+  --glass-bg: rgba(20, 21, 26, var(--glass-opacity));
   --glass-surface: rgba(255, 255, 255, 0.055);
   --glass-surface-hover: rgba(255, 255, 255, 0.095);
-  --glass-track: rgba(255, 255, 255, 0.11);
-  --glass-border: rgba(255, 255, 255, 0.11);
+  --glass-track: rgba(255, 255, 255, 0.14);
+  --glass-border: rgba(255, 255, 255, 0.12);
   --glass-border-subtle: rgba(255, 255, 255, 0.08);
   --glass-rim-top: rgba(255, 255, 255, 0.22);
   --glass-rim-bottom: rgba(255, 255, 255, 0.05);
+  --island-outer-shadow: 0 2px 10px rgba(0, 0, 0, 0.30), 0 0 0 0.5px rgba(0, 0, 0, 0.42);
   --glass-sheen: linear-gradient(162deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.015) 38%, rgba(255, 255, 255, 0) 68%);
 
   --text-primary: rgba(245, 245, 247, 0.96);
@@ -31,10 +32,13 @@
 
   --quota-ok: #30d158;
   --quota-ok-soft: rgba(48, 209, 88, 0.14);
+  --quota-short-ok: #2dd4bf;
+  --quota-short-ok-soft: rgba(45, 212, 191, 0.15);
   --quota-warn: #ffd60a;
   --quota-warn-soft: rgba(255, 214, 10, 0.14);
   --quota-crit: #ff453a;
   --quota-crit-soft: rgba(255, 69, 58, 0.15);
+  --quota-crit-track: rgba(255, 69, 58, 0.30);
   --quota-muted: #71717a;
   --quota-muted-soft: rgba(142, 147, 158, 0.12);
 
@@ -60,21 +64,22 @@
 [data-theme="light"] {
   --lg-blur: 28px;
   --lg-rim-shine: 0.72;
-  --lg-glass: rgba(252, 252, 254, 0.96);
+  --lg-glass: rgba(250, 250, 252, var(--glass-opacity));
   --lg-foreground: rgba(29, 29, 31, 0.94);
   --lg-fill: #007aff;
   --lg-on: #34c759;
   --lg-off: rgba(15, 23, 42, 0.13);
   --lg-destructive: #e5484d;
 
-  --glass-bg: rgba(252, 252, 254, 0.96);
+  --glass-bg: rgba(250, 250, 252, var(--glass-opacity));
   --glass-surface: rgba(15, 23, 42, 0.042);
   --glass-surface-hover: rgba(15, 23, 42, 0.072);
-  --glass-track: rgba(15, 23, 42, 0.09);
-  --glass-border: rgba(15, 23, 42, 0.085);
+  --glass-track: rgba(15, 23, 42, 0.12);
+  --glass-border: rgba(15, 23, 42, 0.10);
   --glass-border-subtle: rgba(15, 23, 42, 0.07);
   --glass-rim-top: rgba(255, 255, 255, 0.96);
   --glass-rim-bottom: rgba(15, 23, 42, 0.04);
+  --island-outer-shadow: 0 2px 10px rgba(15, 23, 42, 0.12), 0 0 0 0.5px rgba(15, 23, 42, 0.14);
   --glass-sheen: linear-gradient(162deg, rgba(255, 255, 255, 0.65) 0%, rgba(255, 255, 255, 0.14) 40%, rgba(255, 255, 255, 0) 70%);
 
   --text-primary: rgba(29, 29, 31, 0.95);
@@ -83,10 +88,13 @@
 
   --quota-ok: #248a3d;
   --quota-ok-soft: rgba(52, 199, 89, 0.13);
+  --quota-short-ok: #0d9488;
+  --quota-short-ok-soft: rgba(13, 148, 136, 0.13);
   --quota-warn: #c96f00;
   --quota-warn-soft: rgba(255, 149, 0, 0.13);
   --quota-crit: #d93025;
   --quota-crit-soft: rgba(229, 72, 77, 0.12);
+  --quota-crit-track: rgba(217, 48, 37, 0.24);
   --quota-muted: #98989d;
   --quota-muted-soft: rgba(110, 110, 115, 0.10);
 

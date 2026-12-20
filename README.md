@@ -39,6 +39,7 @@ Built with **Tauri 2**, **Rust**, **React 19**, **Motion**, and **[Glisse](https
 Most quota trackers hard-code a fixed list of 2–3 tools or show outdated 2025 quota splits. **QuotaGlass** reflects the **actual late-2026 subscription architecture** and scales effortlessly from **1 account to 10, 20, or more**:
 
 - **No account count limits** — add unlimited accounts per provider; the collapsed capsule prioritizes your most urgent readings with a `+N` overflow badge, while the expanded island offers provider filter tabs, instant search (`5+` accounts), and a compact density switch.
+- **Click-to-expand & WatchOS concentric dual rings (v0.7.0)** — default click-to-expand (no accidental hover pop-ups), bulletproof expanded/collapsed Win32 dragging with `WindowEvent::Moved` post-drop snap, `Esc` / click-outside auto-collapse + Pin toggle, and WatchOS-style concentric rings (**outer 5h Mint/Teal + inner weekly Emerald**) inside a dynamically sized capsule with zero redundant right `%` text.
 - **No hardcoded defaults & natural naming (v0.6.0)** — fresh installs start with zero fake accounts and auto-discover only what's present locally; the first account of any AI has no number (`ChatGPT`, `Gemini`, `Claude`, `Muse`), and 2nd+ append Arabic numerals (`Gemini 2`, `Gemini 3`, `Gemini 10`), filling gaps automatically.
 - **Zero-friction multi-account Google & live Browser Bridge (v0.6.0)** — email-matched `agy` ownership preserves previous accounts' cached snapshots on switch; 1-click `client_secret.json` import unlocks **unlimited concurrent Google OAuth accounts** for Antigravity; Browser Bridge now opens Explorer highlighting the `extension` folder with a persistent 3-step drag-and-drop guide and live **`扩展已连通 ✓`** heartbeat.
 - **24 first-class AI protocols + universal gateways** — Subscriptions & Coding (OpenAI, Google Gemini / Antigravity, Claude, Cursor, Grok Build/Bot, **Meta Muse Code**, **Cue / Manus**, GitHub Copilot), Domestic APIs & Coding Plans (Zhipu GLM / Z.ai, MiniMax, DeepSeek, Moonshot / Kimi & Kimi Code, SiliconFlow), Enterprise Spend & Billing APIs (OpenAI / Anthropic / Mistral / Perplexity / Together Org APIs, **xAI API Console**, **ElevenLabs**), plus **OpenRouter, Poe, One-API / New-API relays, and Custom HTTPS JSON**.
@@ -126,7 +127,7 @@ Real measurements collected over a 60-second idle window (**v0.1.0 baseline**, c
 ## Quick Start
 
 ### Install (Windows 10 / 11 x64)
-Download `QuotaGlass_0.6.0_x64-setup.exe` (NSIS, per-user, no admin required) or `QuotaGlass_0.6.0_x64_en-US.msi` from [Releases](https://github.com/haoyuliu-hub/quotaglass/releases).
+Download `QuotaGlass_0.7.0_x64-setup.exe` (NSIS, per-user, no admin required) or `QuotaGlass_0.7.0_x64_en-US.msi` from [Releases](https://github.com/haoyuliu-hub/quotaglass/releases).
 
 On first launch, QuotaGlass **read-only imports** your local `~/.codex/auth.json` (if present) straight into Windows Credential Manager without modifying the source file. Add any additional OpenAI, Google, Claude, Grok, Copilot, DeepSeek, OpenRouter, Moonshot, or Custom accounts inside **Settings → 账号管理**.
 

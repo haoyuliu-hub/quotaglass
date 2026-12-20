@@ -2,6 +2,24 @@
 
 All notable changes to **QuotaGlass** are documented in this file.
 
+## [0.7.0] - 2026-12-20
+
+### Fixed
+- **Default click-to-expand interaction**: changed `ExpandTrigger` default to `Click` (with one-time SQLite migration `'migrated_click_expand_v1'` so existing installs stop popping open on hover). Optional hover mode now requires a **300ms dwell strictly on the pill surface**, never on outer transparent corners.
+- **Bulletproof dragging in both expanded & collapsed states**:
+  - Fixed the Windows Tauri `startDragging()` race where `.finally()` fired mid-drag and interrupted OS dragging via premature `snap_island_to_edge`. Post-drop edge-snapping and persistence now run from a debounced `WindowEvent::Moved` listener guarded by Win32 left-mouse-button state (`GetAsyncKeyState(VK_LBUTTON)`) and programmatic-move cooldown.
+  - Added a unified `6px` click-vs-drag state machine in `IslandShell` so dragging the pill never accidentally expands it, and removed `<Glass interactive>` from the pill to eliminate stuck press stretch when Win32 takes mouse capture.
+  - Expanded island can now be dragged smoothly from its top-center grab handle, `<header>`, or outer chrome bezel; preserves edge docking and anchors collapse to the **header midpoint** (using post-resize dimensions) so collapsing never teleports down the screen.
+  - Replaced two-step `set_size` + `set_position` with an atomic Win32 `SetWindowPos` call (`set_window_bounds`) eliminating resize/move flicker.
+- **Fixed unused `--glass-opacity` CSS bug**: wired `--glass-opacity` into `--glass-bg` and `--lg-glass` so the Glass Opacity slider in Settings actually takes effect.
+- **Fixed 0% exhausted ring/bar dot artifact & search icon alignment**: omitted foreground arc when `<= 0.5%` (tinting the track `--quota-crit-track`) and centered the search magnifying glass cleanly across all DPI scales.
+
+### Changed
+- **WatchOS-style concentric dual rings (`QuotaRing`)**: accounts with both short-term (~5h) and weekly/long windows (ChatGPT, Antigravity, Claude, Zhipu GLM, MiniMax, Muse, Kimi Code) now render **outer 5h ring** (Mint/Teal `--quota-short-ok`) + **inner weekly ring** (Emerald `--quota-ok`), both overriding to amber/red at `≤30%` / `≤10%`. Connected balance-only accounts show a subtle accent ring instead of dead gray; cached rings carry a tiny amber corner dot.
+- **Removed redundant single lowest-% text on `CollapsedPill`**: capsule now dynamically sizes to match actual account count (`84–206px` horizontal, `78–176px` vertical) with full status indicator parity (`Lock`, `WifiOff`, status dot) and rich multi-line hover tooltips (`外圈 5h / 内圈 周度`).
+- **Unified `ExpandedIsland` header & color-coupled bars**: framed the left `ProviderGlyph` inside the `34px` concentric `QuotaRing` and replaced the ambiguous right single `%` with a compact color-keyed dual readout (`● 5h / ● 周`) that doubles as an instant legend; `WindowBar` fills now match the ring colors 1:1 (`5px` height, subtle specular highlight).
+- **Desktop ergonomics polish**: added `Esc` and click-outside auto-collapse (`onFocusChanged`), a **Pin / Unpin** button in the expanded header, double-click header to collapse, middle-click pill to silently refresh, raw Chromium right-click menu suppression, crisp outer shadow contrast over bright wallpapers, and tactile hover zoom on individual pill rings.
+
 ## [0.6.0] - 2026-12-20
 
 ### Added
