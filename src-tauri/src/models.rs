@@ -8,9 +8,19 @@ pub enum AccountKind {
     Claude,
     Grok,
     Copilot,
+    Cursor,
+    Zhipu,
+    MiniMax,
     DeepSeek,
     OpenRouter,
     Moonshot,
+    SiliconFlow,
+    OneApi,
+    OpenAiApi,
+    AnthropicApi,
+    Mistral,
+    Perplexity,
+    Together,
     Custom,
 }
 
@@ -22,10 +32,43 @@ impl AccountKind {
             Self::Claude => "Claude",
             Self::Grok => "Grok",
             Self::Copilot => "GitHub Copilot",
+            Self::Cursor => "Cursor",
+            Self::Zhipu => "智谱 GLM / Z.ai",
+            Self::MiniMax => "MiniMax",
             Self::DeepSeek => "DeepSeek",
             Self::OpenRouter => "OpenRouter",
             Self::Moonshot => "Moonshot / Kimi",
+            Self::SiliconFlow => "硅基流动 SiliconFlow",
+            Self::OneApi => "One-API / New-API 网关",
+            Self::OpenAiApi => "OpenAI API (Org)",
+            Self::AnthropicApi => "Anthropic API (Admin)",
+            Self::Mistral => "Mistral AI (Admin)",
+            Self::Perplexity => "Perplexity API",
+            Self::Together => "Together AI",
             Self::Custom => "自定义 AI",
+        }
+    }
+
+    /// Credential tag used in Windows Credential Manager for token/API-key based providers.
+    pub fn api_key_tag(&self) -> Option<&'static str> {
+        match self {
+            Self::OpenAi | Self::Google | Self::Claude => None,
+            Self::Grok => Some("grok"),
+            Self::Copilot => Some("copilot"),
+            Self::Cursor => Some("cursor"),
+            Self::Zhipu => Some("zhipu"),
+            Self::MiniMax => Some("mini_max"),
+            Self::DeepSeek => Some("deep_seek"),
+            Self::OpenRouter => Some("open_router"),
+            Self::Moonshot => Some("moonshot"),
+            Self::SiliconFlow => Some("silicon_flow"),
+            Self::OneApi => Some("one_api"),
+            Self::OpenAiApi => Some("open_ai_api"),
+            Self::AnthropicApi => Some("anthropic_api"),
+            Self::Mistral => Some("mistral"),
+            Self::Perplexity => Some("perplexity"),
+            Self::Together => Some("together"),
+            Self::Custom => Some("custom"),
         }
     }
 }

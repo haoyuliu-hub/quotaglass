@@ -2,6 +2,20 @@
 
 All notable changes to **QuotaGlass** are documented in this file.
 
+## [0.3.0] - 2026-12-20
+
+### Added
+- **Expanded from 9 to 19 first-class AI protocols** (+ universal OpenAI-compatible gateway & custom JSON):
+  - **Coding Plans**: **Cursor** (`cursor.com/api/usage-summary` personal + `api.cursor.com/teams/spend` team), **智谱 GLM / Z.ai** (`open.bigmodel.cn` / `api.z.ai` `/api/monitor/usage/quota/limit`), **MiniMax** (`api.minimaxi.com` / `api.minimax.io` `/v1/api/openplatform/coding_plan/remains`), and **Kimi Code** subscription mode (`api.kimi.com/coding/v1/usages`).
+  - **Domestic & Balance APIs**: **SiliconFlow 硅基流动** (`.cn` / `.com` `/v1/user/info` with charge/gift split).
+  - **Universal Gateways / Relays**: **One-API / New-API** (`custom_endpoint` with `/v1/dashboard/billing/subscription` + `/usage` and `/api/user/self` fallback — covers VoAPI, AIHubMix, LiteLLM, and self-hosted OpenAI relays).
+  - **Enterprise / Org Spend APIs**: **OpenAI API (Org)** (`/v1/organization/costs`), **Anthropic API (Admin)** (`/v1/organizations/cost_report`), **Mistral AI (Admin)** (`/v1/admin/usage`), **Perplexity API** (`/v1/analytics/computer/usage`), and **Together AI** (`/v1/billing/usage`), each supporting an optional monthly USD budget cap to display truthful remaining percentages.
+- **Categorized Add Account Picker**: organized all 19 protocols into 4 Miller's-Law categories (`订阅与编码`, `国产平台`, `海外账单`, `聚合与通用`) using Glisse `SegmentedControl` + instant protocol search + quick relay presets.
+- **Apple Liquid Glass Motion Choreography** (`src/components/LiquidMotion.tsx`):
+  - Sliding `layoutId` frosted glass lens indicators on the Settings sidebar (`qg-nav-lens`) and Expanded Island filter strip (`qg-filter-lens`).
+  - Measured-height `ResizeObserver` `LiquidDisclosure` smooth spring unfolding (`bounce: 0`) for account drawers, pending account details, per-model drawers, Google OAuth client, and Add Account picker.
+  - Smoothly rotating `LiquidChevron`, animated spring quota bars, cross-fade tab transitions, feathered optical scroll edges (`.island-scroll-fade`), live pulsing refresh dot, and unified `0.96` tactile press scale — all strictly respecting `prefers-reduced-motion`.
+
 ## [0.2.0] - 2026-12-20
 
 ### Added

@@ -218,7 +218,24 @@ pub fn delete_all_secrets_for_account(account_id: &str) {
     let _ = delete_openai_secret(account_id);
     let _ = delete_google_secret(account_id);
     let _ = delete_claude_secret(account_id);
-    for tag in ["grok", "copilot", "deep_seek", "open_router", "moonshot", "custom"] {
+    for tag in [
+        "grok",
+        "copilot",
+        "cursor",
+        "zhipu",
+        "mini_max",
+        "deep_seek",
+        "open_router",
+        "moonshot",
+        "silicon_flow",
+        "one_api",
+        "open_ai_api",
+        "anthropic_api",
+        "mistral",
+        "perplexity",
+        "together",
+        "custom",
+    ] {
         let _ = delete_api_key_secret(tag, account_id);
     }
 }

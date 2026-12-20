@@ -24,9 +24,13 @@
 | :---: | :---: | :---: |
 | ![Collapsed Pill](docs/screenshots/collapsed-dark.png) | ![Expanded Dark](docs/screenshots/expanded-dark.png) | ![Expanded Light](docs/screenshots/expanded-light.png) |
 
-| Glisse 液态玻璃多账号管理中心（不限账号数量） |
+| Apple HIG Inset Grouped 设置与分类协议选择器（19 类 AI 协议） |
 | :---: |
 | ![Settings Studio](docs/screenshots/settings-accounts.png) |
+
+| 分类协议选择器（搜索 + 4 大分类 + 液态玻璃动效） |
+| :---: |
+| ![Provider Picker](docs/screenshots/settings-providers.png) |
 
 ---
 
@@ -35,8 +39,8 @@
 市面上的大多数额度工具要么写死 2～3 个平台，要么仍沿用 2025 年的旧额度拆分方式。**QuotaGlass** 严格对齐 **2026 年末真实订阅架构**，并可从 **1 个账号无缝扩展到 10 个、20 个甚至更多**：
 
 - **不设账号数量上限** — 每个平台均可添加任意数量账号；收缩胶囊自动按最低剩余额度排序并展示 `+N` 溢出角标，展开面板提供平台筛选、搜索框（5+ 账号自动显现）与紧凑 / 详情视图切换。
-- **内置 9 类 AI 平台适配器** — OpenAI、Google（Gemini / Antigravity）、Anthropic Claude、xAI Grok、GitHub Copilot、DeepSeek、OpenRouter、Moonshot / Kimi 以及任意 **自定义 HTTPS JSON** 端点。
-- **Glisse 光学液态玻璃 UI** — 基于 [`0kzh/glisse`](https://github.com/0kzh/glisse)（MIT），支持 `squircle` 超椭圆圆角、Fresnel 高光边缘、可开关光学折射、浅色 / 深色 / 跟随系统主题与无弹跳弹簧动画。
+- **内置 19 类 AI 协议 + 通用网关** — 涵盖订阅与编码（OpenAI、Google Gemini / Antigravity、Claude、Cursor、Grok、GitHub Copilot）、国产平台（智谱 GLM / Z.ai、MiniMax、DeepSeek、Moonshot / Kimi & Kimi Code、硅基流动）、海外账单（OpenAI / Anthropic / Mistral / Perplexity / Together Org APIs）以及 **OpenRouter / One-API & New-API 网关 / 自定义 HTTPS JSON**。
+- **Glisse 液态玻璃光学与微动效** — 基于 [`0kzh/glisse`](https://github.com/0kzh/glisse)（MIT）与 `motion/react`，配备 `layoutId` 液态玻璃滑动透镜标签、`ResizeObserver` 实测高度平滑展开抽屉（`bounce: 0`）、边缘羽化滚动遮罩、`0.96` 统一按压回弹及完整的 `prefers-reduced-motion` 无障碍支持。
 - **真实可信，零伪造数据** — 每项服务明确标注来源（`官方接口`、`agy CLI`、`浏览器桥接`、`缓存`、`未授权` 或 `暂不可获取`）；余额型接口只显示真实货币金额（如 `¥42.50`、`$17.50`），绝不编造百分比。
 - **零明文凭证存储** — 所有 OAuth Token 与 API Key 均分片加密写入 **Windows 凭据管理器**（自动突破 Windows 2,560 字节单条目上限），SQLite 仅保存非敏感标签、元信息与额度缓存快照。
 
@@ -51,9 +55,15 @@
 | **Claude** | Claude Pro / Max & Claude Code | 统一 5h 会话、7d 周窗口及分模型桶（如 Opus）。 | `GET api.anthropic.com/api/oauth/usage`（`~/.claude/.credentials.json`） |
 | **Grok** | SuperGrok / Grok Build & 网页端 | 直连计费额度池或 Browser Bridge（`grok.com`）。 | `GET cli-chat-proxy.grok.com/v1/billing?format=credits` + Browser Bridge |
 | **GitHub Copilot** | Premium interactions、Chat & Completions | 按月周期刷新。 | `GET api.github.com/copilot_internal/user` |
+| **Cursor** | 个人套餐 / Team 账单 | 套餐 `%` + Auto/API 细分；团队返回消费或自定义月预算 `%` | `GET cursor.com/api/usage-summary` / `POST api.cursor.com/teams/spend` |
+| **智谱 GLM / Z.ai** | GLM Coding Plan（`.cn` / `z.ai`） | 5h / 周 / MCP 工具调用额度 `%` | `GET open.bigmodel.cn/api/monitor/usage/quota/limit` |
+| **MiniMax** | MiniMax / 海螺 Coding Plan | 5h / 周度窗口剩余 `%` | `GET api.minimaxi.com/v1/api/openplatform/coding_plan/remains` |
 | **DeepSeek** | API 余额（`CNY` / `USD`） | 仅余额显示（不伪造百分比）。 | `GET api.deepseek.com/user/balance` |
+| **Moonshot / Kimi** | 余额（`.cn` / `.ai`）& Kimi Code | 余额模式或 Kimi Code 5m/5h/周度 `%` | `GET api.moonshot.{cn\|ai}/v1/users/me/balance` / `api.kimi.com/coding/v1/usages` |
+| **硅基流动 SiliconFlow** | 账户总余额（`.cn` / `.com`） | 真实金额 + 充值/赠金明细 | `GET api.siliconflow.{cn\|com}/v1/user/info` |
+| **OpenAI / Anthropic / Mistral / Perplexity / Together Org APIs** | 官方企业 / 组织账单消费 | 本月已用 `$`（选填月预算 USD 显示 `%`） | 官方 Costs / Cost Report / Admin Usage / Billing Usage |
 | **OpenRouter** | 剩余 Credits 与总额 | 真实 `$` 余额与百分比。 | `GET openrouter.ai/api/v1/credits` |
-| **Moonshot / Kimi** | 可用 API 余额（`.cn` / `.ai`） | 仅余额显示（不伪造百分比）。 | `GET api.moonshot.{cn\|ai}/v1/users/me/balance` |
+| **One-API / New-API 网关** | 通用 OpenAI 兼容中转（VoAPI / AIHubMix / LiteLLM 等） | 剩余 `$` 与 `%`（自动回退 `/api/user/self`） | `{base}/v1/dashboard/billing/*` |
 | **Custom AI** | 任意 HTTPS JSON 接口 | 按点号 JSON 路径（如 `data.balance`）提取数字或百分比。 | Bearer Token + 自定义 HTTPS URL |
 
 > 详细技术限制与接口说明见 [`docs/QUOTA_API_MATRIX.md`](docs/QUOTA_API_MATRIX.md)。
@@ -109,7 +119,7 @@ flowchart LR
 ## 快速开始
 
 ### 安装使用（Windows 10 / 11 x64）
-前往 [Releases](https://github.com/haoyuliu-hub/quotaglass/releases) 下载 `QuotaGlass_0.2.0_x64-setup.exe`（NSIS，推荐）或 `QuotaGlass_0.2.0_x64_en-US.msi`。
+前往 [Releases](https://github.com/haoyuliu-hub/quotaglass/releases) 下载 `QuotaGlass_0.3.0_x64-setup.exe`（NSIS，推荐）或 `QuotaGlass_0.3.0_x64_en-US.msi`。
 
 首次启动会自动**只读导入**本机 `~/.codex/auth.json`（如存在）到 Windows 凭据管理器，不会修改原文件；其余所有平台与多账号均可在 **设置 → 账号管理** 中自由添加。
 

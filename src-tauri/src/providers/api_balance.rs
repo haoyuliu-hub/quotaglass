@@ -1,4 +1,4 @@
-// MIT-adapted balance fetchers for API-key AI providers (DeepSeek, OpenRouter, Moonshot/Kimi, Custom).
+// MIT-adapted balance & spend fetchers for API-key, gateway, and org-billing AI providers.
 
 use crate::models::{
     now_unix, AccountConfig, AccountKind, CreditsInfo, QuotaProvenance, QuotaStatus, QuotaWindow,
@@ -6,6 +6,7 @@ use crate::models::{
 };
 use crate::secrets;
 use anyhow::{anyhow, Result};
+use chrono::Datelike;
 
 fn currency_symbol(code: &str) -> &str {
     match code.to_ascii_uppercase().as_str() {
@@ -31,9 +32,446 @@ pub fn extract_json_dot_path<'a>(root: &'a serde_json::Value, path: &str) -> Opt
 fn value_as_f64(v: &serde_json::Value) -> Option<f64> {
     match v {
         serde_json::Value::Number(n) => n.as_f64(),
-        serde_json::Value::String(s) => s.trim().parse::<f64>().ok(),
+        serde_json::Value::String(s) => s
+            .trim()
+            .trim_start_matches('$')
+            .trim_start_matches('¥')
+            .replace(',', "")
+            .trim()
+            .parse::<f64>()
+            .ok(),
         _ => None,
     }
+}
+
+fn parse_optional_budget(raw: Option<&str>) -> Option<f64> {
+    raw.map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|s| {
+            s.trim_start_matches('$')
+                .replace(',', "")
+                .trim()
+                .parse::<f64>()
+                .ok()
+        })
+        .filter(|v| *v > 0.0 && v.is_finite())
+}
+
+fn month_start_utc() -> chrono::DateTime<chrono::Utc> {
+    let now = chrono::Utc::now();
+    chrono::NaiveDate::from_ymd_opt(now.year(), now.month(), 1)
+        .and_then(|d| d.and_hms_opt(0, 0, 0))
+        .map(|dt| chrono::DateTime::<chrono::Utc>::from_naive_utc_and_offset(dt, chrono::Utc))
+        .unwrap_or(now)
+}
+
+fn normalize_gateway_base(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_end_matches('/');
+    let valid_scheme = trimmed.starts_with("https://")
+        || trimmed.starts_with("http://127.0.0.1")
+        || trimmed.starts_with("http://localhost");
+    if !valid_scheme {
+        return None;
+    }
+    let base = trimmed
+        .strip_suffix("/v1")
+        .unwrap_or(trimmed)
+        .trim_end_matches('/');
+    Some(base.to_string())
+}
+
+fn build_spend_service_quota(
+    service_id: &str,
+    display_name: &str,
+    spent_usd: f64,
+    budget_usd: Option<f64>,
+    source_note: &str,
+    now: i64,
+) -> ServiceQuota {
+    let spent = spent_usd.max(0.0);
+    let (windows, balance_display, balance_amount, shared_note) = match budget_usd {
+        Some(budget) if budget > 0.0 => {
+            let rem = (budget - spent).max(0.0);
+            let rem_pct = (((rem / budget) * 100.0).clamp(0.0, 100.0) * 10.0).round() / 10.0;
+            (
+                vec![QuotaWindow {
+                    id: format!("{service_id}_budget"),
+                    label: "本月预算剩余".into(),
+                    remaining_percent: rem_pct,
+                    used_percent: ((100.0 - rem_pct) * 10.0).round() / 10.0,
+                    window_seconds: Some(30 * 86_400),
+                    resets_at: None,
+                    is_shared: false,
+                }],
+                format!("${rem:.2} / ${budget:.2}"),
+                rem,
+                Some(format!("{source_note} 本月已用 ${spent:.2}。")),
+            )
+        }
+        _ => (
+            Vec::new(),
+            format!("已用 ${spent:.2}"),
+            spent,
+            Some(format!(
+                "{source_note} 可在账号设置中填写月预算 USD 上限以开启百分比进度条。"
+            )),
+        ),
+    };
+
+    ServiceQuota {
+        service_id: service_id.into(),
+        display_name: display_name.into(),
+        status: QuotaStatus::Live,
+        provenance: QuotaProvenance::OfficialApi,
+        status_reason: None,
+        windows,
+        models: Vec::new(),
+        credits: Some(CreditsInfo {
+            has_credits: balance_amount > 0.0,
+            unlimited: false,
+            balance: Some(format!("{balance_amount:.2}")),
+            reset_credits_available: None,
+            balance_display: Some(balance_display),
+            balance_amount: Some(balance_amount),
+            currency: Some("USD".into()),
+            budget_limit: budget_usd,
+        }),
+        shared_note,
+        fetched_at: now,
+    }
+}
+
+pub fn parse_siliconflow_info(
+    raw: &str,
+    currency: &str,
+    now: i64,
+) -> Result<(ServiceQuota, Option<String>)> {
+    let val: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| anyhow!("invalid SiliconFlow JSON: {e}"))?;
+    let data = val.get("data").unwrap_or(&val);
+    let total = data
+        .get("totalBalance")
+        .or_else(|| data.get("balance"))
+        .and_then(value_as_f64)
+        .ok_or_else(|| anyhow!("SiliconFlow 响应缺少 totalBalance"))?;
+    let charge = data.get("chargeBalance").and_then(value_as_f64);
+    let gift = data.get("balance").and_then(value_as_f64);
+    let email = data
+        .get("email")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .map(ToString::to_string);
+    let sym = currency_symbol(currency);
+    let display = format!("{sym}{total:.2}");
+    let note = match (charge, gift) {
+        (Some(c), Some(g)) => format!("充值余额 {sym}{c:.2} · 赠金余额 {sym}{g:.2}。"),
+        _ => "API 按量计费账户，展示真实总可用余额。".into(),
+    };
+
+    Ok((
+        ServiceQuota {
+            service_id: "siliconflow_balance".into(),
+            display_name: "硅基流动 API 余额".into(),
+            status: QuotaStatus::Live,
+            provenance: QuotaProvenance::OfficialApi,
+            status_reason: None,
+            windows: Vec::new(),
+            models: Vec::new(),
+            credits: Some(CreditsInfo {
+                has_credits: total > 0.0,
+                unlimited: false,
+                balance: Some(format!("{total:.2}")),
+                reset_credits_available: None,
+                balance_display: Some(display),
+                balance_amount: Some(total),
+                currency: Some(currency.into()),
+                budget_limit: None,
+            }),
+            shared_note: Some(note),
+            fetched_at: now,
+        },
+        email,
+    ))
+}
+
+pub fn parse_one_api_billing(
+    sub_raw: &str,
+    usage_raw: Option<&str>,
+    label: &str,
+    now: i64,
+) -> Result<ServiceQuota> {
+    let sub: serde_json::Value =
+        serde_json::from_str(sub_raw).map_err(|e| anyhow!("invalid billing subscription JSON: {e}"))?;
+    let hard_limit = sub
+        .get("hard_limit_usd")
+        .or_else(|| sub.get("soft_limit_usd"))
+        .and_then(value_as_f64)
+        .ok_or_else(|| anyhow!("网关响应缺少 hard_limit_usd"))?;
+    let access_until = sub
+        .get("access_until")
+        .and_then(|v| v.as_i64())
+        .filter(|ts| *ts > 0);
+
+    let used_usd = usage_raw
+        .and_then(|r| serde_json::from_str::<serde_json::Value>(r).ok())
+        .and_then(|u| u.get("total_usage").and_then(value_as_f64))
+        .map(|cents| (cents / 100.0).max(0.0))
+        .unwrap_or(0.0);
+
+    let rem = (hard_limit - used_usd).max(0.0);
+    let unlimited = hard_limit >= 100_000_000.0;
+    let display = if unlimited {
+        format!("已用 ${used_usd:.2}")
+    } else {
+        format!("${rem:.2}")
+    };
+
+    let windows = if !unlimited && hard_limit > 0.0 {
+        let rem_pct = (((rem / hard_limit) * 100.0).clamp(0.0, 100.0) * 10.0).round() / 10.0;
+        vec![QuotaWindow {
+            id: "one_api_quota".into(),
+            label: format!("剩余额度 ({display} / ${hard_limit:.2})"),
+            remaining_percent: rem_pct,
+            used_percent: ((100.0 - rem_pct) * 10.0).round() / 10.0,
+            window_seconds: None,
+            resets_at: access_until,
+            is_shared: false,
+        }]
+    } else {
+        Vec::new()
+    };
+
+    Ok(ServiceQuota {
+        service_id: "one_api_billing".into(),
+        display_name: label.to_string(),
+        status: QuotaStatus::Live,
+        provenance: QuotaProvenance::OfficialApi,
+        status_reason: None,
+        windows,
+        models: Vec::new(),
+        credits: Some(CreditsInfo {
+            has_credits: unlimited || rem > 0.0,
+            unlimited,
+            balance: Some(format!("{rem:.2}")),
+            reset_credits_available: None,
+            balance_display: Some(display),
+            balance_amount: Some(if unlimited { used_usd } else { rem }),
+            currency: Some("USD".into()),
+            budget_limit: if unlimited { None } else { Some(hard_limit) },
+        }),
+        shared_note: Some("通过 OpenAI 兼容 Billing 接口获取。".into()),
+        fetched_at: now,
+    })
+}
+
+pub fn parse_one_api_self(raw: &str, label: &str, now: i64) -> Result<ServiceQuota> {
+    let val: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| anyhow!("invalid /api/user/self JSON: {e}"))?;
+    let data = val.get("data").unwrap_or(&val);
+    let quota_raw = data
+        .get("quota")
+        .and_then(value_as_f64)
+        .ok_or_else(|| anyhow!("/api/user/self 响应缺少 data.quota"))?;
+    let used_raw = data.get("used_quota").and_then(value_as_f64).unwrap_or(0.0);
+    // Standard One-API / New-API convention: 500,000 quota units = $1 USD.
+    let rem_usd = (quota_raw / 500_000.0).max(0.0);
+    let used_usd = (used_raw / 500_000.0).max(0.0);
+    let total_usd = rem_usd + used_usd;
+    let display = format!("${rem_usd:.2}");
+
+    let windows = if total_usd > 0.0 {
+        let rem_pct = (((rem_usd / total_usd) * 100.0).clamp(0.0, 100.0) * 10.0).round() / 10.0;
+        vec![QuotaWindow {
+            id: "one_api_self_quota".into(),
+            label: format!("剩余额度 ({display} / ${total_usd:.2})"),
+            remaining_percent: rem_pct,
+            used_percent: ((100.0 - rem_pct) * 10.0).round() / 10.0,
+            window_seconds: None,
+            resets_at: None,
+            is_shared: false,
+        }]
+    } else {
+        Vec::new()
+    };
+
+    Ok(ServiceQuota {
+        service_id: "one_api_billing".into(),
+        display_name: label.to_string(),
+        status: QuotaStatus::Live,
+        provenance: QuotaProvenance::OfficialApi,
+        status_reason: None,
+        windows,
+        models: Vec::new(),
+        credits: Some(CreditsInfo {
+            has_credits: rem_usd > 0.0,
+            unlimited: false,
+            balance: Some(format!("{rem_usd:.2}")),
+            reset_credits_available: None,
+            balance_display: Some(display),
+            balance_amount: Some(rem_usd),
+            currency: Some("USD".into()),
+            budget_limit: if total_usd > 0.0 { Some(total_usd) } else { None },
+        }),
+        shared_note: Some("通过 One-API / New-API /api/user/self 获取（按 500k = $1 换算）。".into()),
+        fetched_at: now,
+    })
+}
+
+pub fn parse_openai_org_costs(raw: &str, budget_usd: Option<f64>, now: i64) -> Result<ServiceQuota> {
+    let val: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| anyhow!("invalid OpenAI costs JSON: {e}"))?;
+    let data = val
+        .get("data")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| anyhow!("OpenAI Org Costs 响应缺少 data 数组"))?;
+    let mut spent = 0.0;
+    for bucket in data {
+        if let Some(results) = bucket.get("results").and_then(|v| v.as_array()) {
+            for r in results {
+                if let Some(v) = r.get("amount").and_then(|a| a.get("value")).and_then(value_as_f64) {
+                    spent += v;
+                }
+            }
+        } else if let Some(v) = bucket.get("amount").and_then(|a| a.get("value")).and_then(value_as_f64) {
+            spent += v;
+        }
+    }
+    Ok(build_spend_service_quota(
+        "openai_org_costs",
+        "OpenAI API 本月消费",
+        spent,
+        budget_usd,
+        "官方 Organization Costs API。",
+        now,
+    ))
+}
+
+pub fn parse_anthropic_cost_report(
+    raw: &str,
+    budget_usd: Option<f64>,
+    now: i64,
+) -> Result<ServiceQuota> {
+    let val: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| anyhow!("invalid Anthropic cost report JSON: {e}"))?;
+    let data = val
+        .get("data")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| anyhow!("Anthropic Cost Report 响应缺少 data 数组"))?;
+    let mut spent = 0.0;
+    for bucket in data {
+        if let Some(results) = bucket.get("results").and_then(|v| v.as_array()) {
+            for r in results {
+                if let Some(cents) = r.get("cost_cents").and_then(value_as_f64) {
+                    spent += cents / 100.0;
+                } else if let Some(amt) = r.get("amount").and_then(value_as_f64) {
+                    spent += amt;
+                }
+            }
+        } else if let Some(cents) = bucket.get("cost_cents").and_then(value_as_f64) {
+            spent += cents / 100.0;
+        } else if let Some(amt) = bucket.get("amount").and_then(value_as_f64) {
+            spent += amt;
+        }
+    }
+    Ok(build_spend_service_quota(
+        "anthropic_org_costs",
+        "Anthropic API 本月消费",
+        spent,
+        budget_usd,
+        "官方 Admin Cost Report API。",
+        now,
+    ))
+}
+
+pub fn parse_mistral_admin_usage(
+    raw: &str,
+    budget_usd: Option<f64>,
+    now: i64,
+) -> Result<ServiceQuota> {
+    let val: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| anyhow!("invalid Mistral usage JSON: {e}"))?;
+    let spent = val
+        .get("total_cost")
+        .or_else(|| val.get("cost_usd"))
+        .and_then(value_as_f64)
+        .or_else(|| {
+            val.get("data").and_then(|v| v.as_array()).map(|arr| {
+                arr.iter()
+                    .filter_map(|item| {
+                        item.get("cost")
+                            .or_else(|| item.get("total_cost"))
+                            .and_then(value_as_f64)
+                    })
+                    .sum::<f64>()
+            })
+        })
+        .ok_or_else(|| anyhow!("Mistral Admin 响应缺少成本字段"))?;
+    Ok(build_spend_service_quota(
+        "mistral_admin_usage",
+        "Mistral AI 本月消费",
+        spent,
+        budget_usd,
+        "官方 Mistral Admin Usage API。",
+        now,
+    ))
+}
+
+pub fn parse_perplexity_usage(
+    raw: &str,
+    budget_usd: Option<f64>,
+    now: i64,
+) -> Result<ServiceQuota> {
+    let val: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| anyhow!("invalid Perplexity usage JSON: {e}"))?;
+    let data = val
+        .get("data")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| anyhow!("Perplexity 响应缺少 data 数组"))?;
+    let spent: f64 = data
+        .iter()
+        .filter_map(|item| item.get("total").and_then(value_as_f64))
+        .sum();
+    Ok(build_spend_service_quota(
+        "perplexity_usage",
+        "Perplexity API 本月消费",
+        spent,
+        budget_usd,
+        "官方 Analytics Usage API。",
+        now,
+    ))
+}
+
+pub fn parse_together_usage(
+    raw: &str,
+    budget_usd: Option<f64>,
+    now: i64,
+) -> Result<ServiceQuota> {
+    let val: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| anyhow!("invalid Together usage JSON: {e}"))?;
+    let spent = val
+        .get("total_cost")
+        .or_else(|| val.get("usage_usd"))
+        .and_then(value_as_f64)
+        .or_else(|| {
+            val.get("data").and_then(|v| v.as_array()).map(|arr| {
+                arr.iter()
+                    .filter_map(|item| {
+                        item.get("cost")
+                            .or_else(|| item.get("amount"))
+                            .and_then(value_as_f64)
+                    })
+                    .sum::<f64>()
+            })
+        })
+        .ok_or_else(|| anyhow!("Together 响应缺少账单字段"))?;
+    Ok(build_spend_service_quota(
+        "together_usage",
+        "Together AI 本月消费",
+        spent,
+        budget_usd,
+        "官方 Billing Usage API。",
+        now,
+    ))
 }
 
 pub fn parse_deepseek_balance(raw: &str, now: i64) -> Result<ServiceQuota> {
@@ -239,18 +677,162 @@ pub fn parse_custom_quota(
     })
 }
 
-pub async fn fetch_balance_account(
+pub async fn fetch_one_api_account(
     client: &reqwest::Client,
     account: &AccountConfig,
 ) -> (Vec<ServiceQuota>, Option<String>, Option<String>, bool, Option<String>) {
     let now = now_unix();
-    let (tag, service_id, display_name, url, currency) = match account.kind {
+    let Some(base) = account
+        .custom_endpoint
+        .as_deref()
+        .and_then(normalize_gateway_base)
+    else {
+        return (
+            vec![ServiceQuota::auth_required(
+                "one_api_billing",
+                &account.label,
+                "请在设置中填写有效的网关 Base URL（如 https://api.example.com）",
+                now,
+            )],
+            None,
+            None,
+            false,
+            None,
+        );
+    };
+    let Some(api_key) = secrets::load_api_key_secret("one_api", &account.id)
+        .ok()
+        .flatten()
+    else {
+        return (
+            vec![ServiceQuota::auth_required(
+                "one_api_billing",
+                &account.label,
+                "未配置 API Key / Access Token",
+                now,
+            )],
+            None,
+            None,
+            false,
+            None,
+        );
+    };
+
+    let sub_url = format!("{base}/v1/dashboard/billing/subscription");
+    let start_date = month_start_utc().format("%Y-%m-%d").to_string();
+    let end_date = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let usage_url = format!("{base}/v1/dashboard/billing/usage?start_date={start_date}&end_date={end_date}");
+
+    if let Ok(sub_resp) = client
+        .get(&sub_url)
+        .bearer_auth(api_key.trim())
+        .header("Accept", "application/json")
+        .send()
+        .await
+    {
+        if sub_resp.status().is_success() {
+            if let Ok(sub_raw) = sub_resp.text().await {
+                let usage_raw = match client
+                    .get(&usage_url)
+                    .bearer_auth(api_key.trim())
+                    .header("Accept", "application/json")
+                    .send()
+                    .await
+                {
+                    Ok(ur) if ur.status().is_success() => ur.text().await.ok(),
+                    _ => None,
+                };
+                if let Ok(sq) =
+                    parse_one_api_billing(&sub_raw, usage_raw.as_deref(), &account.label, now)
+                {
+                    return (vec![sq], None, None, true, None);
+                }
+            }
+        }
+    }
+
+    // Fallback to New-API / One-API `/api/user/self`
+    let self_url = format!("{base}/api/user/self");
+    let mut req = client
+        .get(&self_url)
+        .bearer_auth(api_key.trim())
+        .header("Accept", "application/json");
+    if let Some(uid) = account
+        .custom_json_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        req = req.header("New-Api-User", uid);
+    }
+
+    match req.send().await {
+        Ok(resp) if resp.status().is_success() => match resp.text().await {
+            Ok(raw) => match parse_one_api_self(&raw, &account.label, now) {
+                Ok(sq) => (vec![sq], None, None, true, None),
+                Err(e) => {
+                    let msg = e.to_string();
+                    (
+                        vec![ServiceQuota::error("one_api_billing", &account.label, msg.clone(), now)],
+                        None,
+                        None,
+                        true,
+                        Some(msg),
+                    )
+                }
+            },
+            Err(e) => {
+                let msg = e.to_string();
+                (
+                    vec![ServiceQuota::error("one_api_billing", &account.label, msg.clone(), now)],
+                    None,
+                    None,
+                    true,
+                    Some(msg),
+                )
+            }
+        },
+        Ok(resp) => {
+            let msg = format!("网关返回 HTTP {}（billing 与 /api/user/self 均不可用）", resp.status().as_u16());
+            (
+                vec![ServiceQuota::error("one_api_billing", &account.label, msg.clone(), now)],
+                None,
+                None,
+                true,
+                Some(msg),
+            )
+        }
+        Err(e) => {
+            let msg = format!("网关请求失败: {e}");
+            (
+                vec![ServiceQuota::error("one_api_billing", &account.label, msg.clone(), now)],
+                None,
+                None,
+                true,
+                Some(msg),
+            )
+        }
+    }
+}
+
+pub async fn fetch_balance_account(
+    client: &reqwest::Client,
+    account: &AccountConfig,
+) -> (Vec<ServiceQuota>, Option<String>, Option<String>, bool, Option<String>) {
+    if account.kind == AccountKind::OneApi {
+        return fetch_one_api_account(client, account).await;
+    }
+
+    let now = now_unix();
+    let month_start = month_start_utc();
+    let (tag, service_id, display_name, url, currency, auth_header) = match account.kind {
         AccountKind::DeepSeek => (
             "deep_seek",
             "deepseek_balance",
             "DeepSeek API 余额",
             "https://api.deepseek.com/user/balance".to_string(),
             "CNY",
+            "bearer",
         ),
         AccountKind::OpenRouter => (
             "open_router",
@@ -258,6 +840,7 @@ pub async fn fetch_balance_account(
             "OpenRouter Credits",
             "https://openrouter.ai/api/v1/credits".to_string(),
             "USD",
+            "bearer",
         ),
         AccountKind::Moonshot => {
             let is_global = account.region.as_deref() == Some("ai");
@@ -271,14 +854,83 @@ pub async fn fetch_balance_account(
                     "https://api.moonshot.cn/v1/users/me/balance".to_string()
                 },
                 if is_global { "USD" } else { "CNY" },
+                "bearer",
             )
         }
+        AccountKind::SiliconFlow => {
+            let is_global = account.region.as_deref() == Some("global");
+            (
+                "silicon_flow",
+                "siliconflow_balance",
+                "硅基流动 API 余额",
+                if is_global {
+                    "https://api.siliconflow.com/v1/user/info".to_string()
+                } else {
+                    "https://api.siliconflow.cn/v1/user/info".to_string()
+                },
+                if is_global { "USD" } else { "CNY" },
+                "bearer",
+            )
+        }
+        AccountKind::OpenAiApi => (
+            "open_ai_api",
+            "openai_org_costs",
+            "OpenAI API 本月消费",
+            format!(
+                "https://api.openai.com/v1/organization/costs?start_time={}&limit=31",
+                month_start.timestamp()
+            ),
+            "USD",
+            "bearer",
+        ),
+        AccountKind::AnthropicApi => (
+            "anthropic_api",
+            "anthropic_org_costs",
+            "Anthropic API 本月消费",
+            format!(
+                "https://api.anthropic.com/v1/organizations/cost_report?starting_at={}&bucket_width=1d",
+                month_start.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+            ),
+            "USD",
+            "anthropic",
+        ),
+        AccountKind::Mistral => (
+            "mistral",
+            "mistral_admin_usage",
+            "Mistral AI 本月消费",
+            "https://api.mistral.ai/v1/admin/usage".to_string(),
+            "USD",
+            "x_api_key",
+        ),
+        AccountKind::Perplexity => (
+            "perplexity",
+            "perplexity_usage",
+            "Perplexity API 本月消费",
+            format!(
+                "https://api.perplexity.ai/v1/analytics/computer/usage?bucket_width=1d&dataset=credit_usage&start_time={}",
+                month_start.timestamp()
+            ),
+            "USD",
+            "bearer",
+        ),
+        AccountKind::Together => (
+            "together",
+            "together_usage",
+            "Together AI 本月消费",
+            "https://api.together.ai/v1/billing/usage".to_string(),
+            "USD",
+            "bearer",
+        ),
         AccountKind::Custom => {
             let endpoint = account
                 .custom_endpoint
                 .as_deref()
                 .map(str::trim)
-                .filter(|s| s.starts_with("https://") || s.starts_with("http://127.0.0.1"))
+                .filter(|s| {
+                    s.starts_with("https://")
+                        || s.starts_with("http://127.0.0.1")
+                        || s.starts_with("http://localhost")
+                })
                 .unwrap_or("");
             if endpoint.is_empty() {
                 return (
@@ -294,7 +946,7 @@ pub async fn fetch_balance_account(
                     None,
                 );
             }
-            ("custom", "custom_ai", account.label.as_str(), endpoint.to_string(), "")
+            ("custom", "custom_ai", account.label.as_str(), endpoint.to_string(), "", "bearer")
         }
         _ => return (Vec::new(), None, None, false, None),
     };
@@ -314,13 +966,16 @@ pub async fn fetch_balance_account(
         );
     };
 
-    let resp = match client
-        .get(&url)
-        .bearer_auth(&api_key)
-        .header("Accept", "application/json")
-        .send()
-        .await
-    {
+    let mut req = client.get(&url).header("Accept", "application/json");
+    req = match auth_header {
+        "anthropic" => req
+            .header("x-api-key", api_key.trim())
+            .header("anthropic-version", "2023-06-01"),
+        "x_api_key" => req.header("x-api-key", api_key.trim()),
+        _ => req.bearer_auth(api_key.trim()),
+    };
+
+    let resp = match req.send().await {
         Ok(r) => r,
         Err(e) => {
             let msg = format!("网络请求失败: {e}");
@@ -358,10 +1013,21 @@ pub async fn fetch_balance_account(
         }
     };
 
+    let budget = parse_optional_budget(account.custom_unit.as_deref());
+    let mut discovered_email = None;
     let parsed = match account.kind {
         AccountKind::DeepSeek => parse_deepseek_balance(&raw, now),
         AccountKind::OpenRouter => parse_openrouter_credits(&raw, now),
         AccountKind::Moonshot => parse_moonshot_balance(&raw, currency, now),
+        AccountKind::SiliconFlow => parse_siliconflow_info(&raw, currency, now).map(|(sq, em)| {
+            discovered_email = em;
+            sq
+        }),
+        AccountKind::OpenAiApi => parse_openai_org_costs(&raw, budget, now),
+        AccountKind::AnthropicApi => parse_anthropic_cost_report(&raw, budget, now),
+        AccountKind::Mistral => parse_mistral_admin_usage(&raw, budget, now),
+        AccountKind::Perplexity => parse_perplexity_usage(&raw, budget, now),
+        AccountKind::Together => parse_together_usage(&raw, budget, now),
         AccountKind::Custom => parse_custom_quota(
             &raw,
             account.custom_json_path.as_deref().unwrap_or("balance"),
@@ -373,7 +1039,7 @@ pub async fn fetch_balance_account(
     };
 
     match parsed {
-        Ok(sq) => (vec![sq], None, None, true, None),
+        Ok(sq) => (vec![sq], None, discovered_email, true, None),
         Err(e) => {
             let msg = e.to_string();
             (
@@ -409,5 +1075,52 @@ mod tests {
         let cu = r#"{"result":{"quota":{"left":63.2}}}"#;
         let sq_cu = parse_custom_quota(cu, "result.quota.left", Some("%"), "My AI", 1000).unwrap();
         assert!((sq_cu.windows[0].remaining_percent - 63.2).abs() < 0.1);
+    }
+
+    #[test]
+    fn parses_siliconflow_oneapi_and_org_spend_apis() {
+        let sf = r#"{"code":20000,"data":{"email":"dev@example.com","balance":"0.88","chargeBalance":"88.00","totalBalance":"88.88"}}"#;
+        let (sq_sf, sf_email) = parse_siliconflow_info(sf, "CNY", 1000).unwrap();
+        assert_eq!(sf_email.as_deref(), Some("dev@example.com"));
+        assert_eq!(sq_sf.credits.unwrap().balance_display.as_deref(), Some("¥88.88"));
+
+        let sub = r#"{"hard_limit_usd":100.0,"access_until":1800000000}"#;
+        let usage = r#"{"total_usage":2500.0}"#;
+        let sq_gw = parse_one_api_billing(sub, Some(usage), "Relay", 1000).unwrap();
+        assert!((sq_gw.windows[0].remaining_percent - 75.0).abs() < 0.1);
+        assert_eq!(sq_gw.credits.unwrap().balance_display.as_deref(), Some("$75.00"));
+
+        let self_raw = r#"{"data":{"quota":2500000,"used_quota":2500000}}"#;
+        let sq_self = parse_one_api_self(self_raw, "New-API", 1000).unwrap();
+        assert!((sq_self.windows[0].remaining_percent - 50.0).abs() < 0.1);
+        assert_eq!(sq_self.credits.unwrap().balance_display.as_deref(), Some("$5.00"));
+
+        let oai = r#"{"data":[{"results":[{"amount":{"value":14.5}}]},{"amount":{"value":5.5}}]}"#;
+        let sq_oai = parse_openai_org_costs(oai, Some(100.0), 1000).unwrap();
+        assert!((sq_oai.windows[0].remaining_percent - 80.0).abs() < 0.1);
+
+        let ant = r#"{"data":[{"cost_cents":"1250"},{"results":[{"amount":7.5}]}]}"#;
+        let sq_ant = parse_anthropic_cost_report(ant, None, 1000).unwrap();
+        assert!(sq_ant.windows.is_empty());
+        assert_eq!(sq_ant.credits.unwrap().balance_display.as_deref(), Some("已用 $20.00"));
+
+        let mis = r#"{"total_cost":12.4}"#;
+        assert_eq!(
+            parse_mistral_admin_usage(mis, None, 1000)
+                .unwrap()
+                .credits
+                .unwrap()
+                .balance_display
+                .as_deref(),
+            Some("已用 $12.40")
+        );
+
+        let pplx = r#"{"data":[{"total":3.25},{"total":1.75}]}"#;
+        let sq_pplx = parse_perplexity_usage(pplx, Some(20.0), 1000).unwrap();
+        assert!((sq_pplx.windows[0].remaining_percent - 75.0).abs() < 0.1);
+
+        let tog = r#"{"data":[{"cost":8.0},{"cost":2.0}]}"#;
+        let sq_tog = parse_together_usage(tog, Some(40.0), 1000).unwrap();
+        assert!((sq_tog.windows[0].remaining_percent - 75.0).abs() < 0.1);
     }
 }

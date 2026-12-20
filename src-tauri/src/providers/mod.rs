@@ -1,5 +1,6 @@
 pub mod api_balance;
 pub mod claude;
+pub mod coding_plans;
 pub mod copilot;
 pub mod gemini_web_bridge;
 pub mod google_agy_cli;
@@ -14,7 +15,7 @@ pub fn build_http_client() -> reqwest::Client {
         .timeout(Duration::from_secs(15))
         .connect_timeout(Duration::from_secs(8))
         .gzip(true)
-        .user_agent("QuotaGlass/0.2.0")
+        .user_agent("QuotaGlass/0.3.0")
         .build()
         .expect("reqwest rustls client should build")
 }

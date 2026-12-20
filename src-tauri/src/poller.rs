@@ -3,8 +3,8 @@ use crate::models::{
     ServiceQuota,
 };
 use crate::providers::{
-    api_balance, build_http_client, claude, copilot, gemini_web_bridge, google_agy_cli,
-    google_cloudcode, grok, openai_codex,
+    api_balance, build_http_client, claude, coding_plans, copilot, gemini_web_bridge,
+    google_agy_cli, google_cloudcode, grok, openai_codex,
 };
 use crate::secrets;
 use crate::storage::db::Database;
@@ -35,9 +35,22 @@ pub async fn fetch_single_account(
         AccountKind::Claude => claude::fetch_claude_account(client, account).await,
         AccountKind::Grok => grok::fetch_grok_account(client, account).await,
         AccountKind::Copilot => copilot::fetch_copilot_account(client, account).await,
+        AccountKind::Cursor | AccountKind::Zhipu | AccountKind::MiniMax => {
+            coding_plans::fetch_coding_plan_account(client, account).await
+        }
+        AccountKind::Moonshot if account.region.as_deref() == Some("kimi_code") => {
+            coding_plans::fetch_kimi_code_account(client, account).await
+        }
         AccountKind::DeepSeek
         | AccountKind::OpenRouter
         | AccountKind::Moonshot
+        | AccountKind::SiliconFlow
+        | AccountKind::OneApi
+        | AccountKind::OpenAiApi
+        | AccountKind::AnthropicApi
+        | AccountKind::Mistral
+        | AccountKind::Perplexity
+        | AccountKind::Together
         | AccountKind::Custom => api_balance::fetch_balance_account(client, account).await,
     };
 
@@ -269,11 +282,10 @@ pub fn load_cached_account_states(db: &Database) -> Vec<AccountState> {
                 AccountKind::Google => secrets::has_google_secret(&acc.id) || !cached.is_empty(),
                 AccountKind::Claude => secrets::has_claude_secret(&acc.id),
                 AccountKind::Grok => secrets::has_api_key_secret("grok", &acc.id) || !cached.is_empty(),
-                AccountKind::Copilot => secrets::has_api_key_secret("copilot", &acc.id),
-                AccountKind::DeepSeek => secrets::has_api_key_secret("deep_seek", &acc.id),
-                AccountKind::OpenRouter => secrets::has_api_key_secret("open_router", &acc.id),
-                AccountKind::Moonshot => secrets::has_api_key_secret("moonshot", &acc.id),
-                AccountKind::Custom => secrets::has_api_key_secret("custom", &acc.id),
+                other => other
+                    .api_key_tag()
+                    .map(|tag| secrets::has_api_key_secret(tag, &acc.id))
+                    .unwrap_or(false),
             };
             let lowest_remaining = cached
                 .iter()

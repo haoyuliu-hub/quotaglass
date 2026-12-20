@@ -1,8 +1,8 @@
 {
   "name": "quotaglass",
   "private": true,
-  "version": "0.2.0",
-  "description": "Windows 11 Liquid Glass Dynamic Island monitor for unlimited OpenAI, Google, Claude, Grok, Copilot, DeepSeek, OpenRouter, Moonshot & custom AI quotas",
+  "version": "0.3.0",
+  "description": "Windows 11 Liquid Glass Dynamic Island monitor for 19+ AI protocols, coding plans, OpenAI-compatible gateways & custom JSON APIs",
   "type": "module",
   "scripts": {
     "dev": "vite",

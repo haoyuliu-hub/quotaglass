@@ -1,9 +1,9 @@
-# 安装与账号配置指南（QuotaGlass v0.2.0）
+# 安装与账号配置指南（QuotaGlass v0.3.0）
 
 ## 1. 安装
 
-- **推荐（NSIS 安装器）**：运行 `QuotaGlass_0.2.0_x64-setup.exe`（默认安装至当前用户，无需管理员权限）。
-- **MSI 安装器**：运行 `QuotaGlass_0.2.0_x64_en-US.msi`（已内置 `WebView2Loader.dll`、`ai-quota-island-bridge-host.exe` 与 `browser-bridge/`）。
+- **推荐（NSIS 安装器）**：运行 `QuotaGlass_0.3.0_x64-setup.exe`（默认安装至当前用户，无需管理员权限）。
+- **MSI 安装器**：运行 `QuotaGlass_0.3.0_x64_en-US.msi`（已内置 `WebView2Loader.dll`、`ai-quota-island-bridge-host.exe` 与 `browser-bridge/`）。
 - **系统要求**：Windows 10 / 11 x64（Windows 11 预装 WebView2 Runtime）。
 
 启动后，屏幕顶部会出现采用 `0kzh/glisse` 液态玻璃材质的悬浮胶囊，系统托盘同步显示当前最低额度状态环。所有账号均不设数量上限，可自由添加 1 个、4 个、10 个或更多账号。
@@ -42,18 +42,24 @@
 
 > **说明**：`browser-bridge/manifest.json` 已锁定扩展 ID `bedomcgdflemoikefopdhhggdkjcebbj`，与原版 `ai-quota-deck` 扩展互不冲突。
 
-## 4. 配置其他 AI 平台（共支持 9 类 Provider）
+## 4. 配置其他 AI 平台（共支持 19 类协议）
 
-点击悬浮岛右上角 **`+`** 或打开 **账号与设置 → 添加账号**，选择对应平台即可添加无限账号：
+点击悬浮岛右上角 **`+`** 或打开 **账号与设置 → 添加账号**，可通过顶部分类选项卡（`订阅与编码` / `国产平台` / `海外账单` / `聚合与通用`）或关键词搜索快速添加任意数量账号：
 
 | 平台 | 认证 / 配置方式 | 数据说明 |
 |---|---|---|
-| **Anthropic Claude** | 一键导入 `~/.claude/.credentials.json`（需含 `claudeAiOauth`） | 读取官方 `/api/oauth/usage` 与 `/api/oauth/profile` |
+| **Anthropic Claude** | 一键导入 `~/.claude/.credentials.json`（需含 `claudeAiOauth`） | 读取官方 `/api/oauth/usage` |
+| **Cursor** | 个人模式粘贴 `WorkosCursorSessionToken` Cookie；团队模式切至 `Team Admin` 填 API Key | 个人套餐 `%` + Auto/API 细分；团队返回消费（选填月预算 USD） |
 | **xAI Grok** | 导入本地凭证 / API Key，或启用 Browser Bridge | 查询 `cli-chat-proxy.grok.com` 计费余额，或桥接网页端 `grok_u{slot}.json` |
-| **GitHub Copilot** | 填入 GitHub Token（存入 Windows 凭据管理器） | 读取 `api.github.com/copilot_internal/user`（`premium_interactions` / `chat` / `completions`） |
+| **GitHub Copilot** | 填入 GitHub Token（存入 Windows 凭据管理器） | 读取 `api.github.com/copilot_internal/user` |
+| **智谱 GLM / Z.ai** | 选择节点（`.cn` / `Global`）并填入 API Key | 5h / 周 / MCP 工具调用额度百分比 |
+| **MiniMax** | 选择节点（`.cn` / `Global`）并填入 Coding Plan API Key | 5h / 周度剩余窗口百分比 |
 | **DeepSeek** | 填入 DeepSeek API Key | 读取 `/user/balance` 实时余额 |
+| **Moonshot / Kimi** | 选择模式（`.cn` / `.ai` / `Kimi Code`）并填入 Key | 余额或 Kimi Code 5m/5h/周度窗口 |
+| **硅基流动 SiliconFlow** | 选择节点（`.cn` / `Global`）并填入 API Key | 总余额（含充值与赠金明细） |
+| **OpenAI / Anthropic / Mistral / Perplexity / Together Org APIs** | 填入对应 Admin / Org Key（选填月预算 USD） | 官方消费账单；填月预算后计算真实剩余 `%` |
 | **OpenRouter** | 填入 OpenRouter API Key | 读取 `/api/v1/credits` 剩余额度 |
-| **Moonshot / Kimi** | 选择区域（`.cn` / `.ai`）并填入 API Key | 读取 `/v1/users/me/balance` 余额 |
+| **One-API / New-API 网关** | 填写 Base URL（支持预设按钮）+ 可选 `New-Api-User` ID + Token | 自动适配 `/v1/dashboard/billing/*` 与 `/api/user/self` |
 | **Custom AI（自定义）** | 填写 HTTPS 端点、JSON 路径（点号语法）、单位与 Bearer Token | 通用 HTTPS JSON 余额/百分比提取器 |
 
 > 所有余额型接口均如实展示货币金额（如 `$12.50` / `¥48.00`），不会伪造百分比。

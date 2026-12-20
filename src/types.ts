@@ -4,10 +4,29 @@ export type AccountKind =
   | 'claude'
   | 'grok'
   | 'copilot'
+  | 'cursor'
+  | 'zhipu'
+  | 'mini_max'
   | 'deep_seek'
   | 'open_router'
   | 'moonshot'
+  | 'silicon_flow'
+  | 'one_api'
+  | 'open_ai_api'
+  | 'anthropic_api'
+  | 'mistral'
+  | 'perplexity'
+  | 'together'
   | 'custom';
+
+export type ProviderCategory = 'subscription' | 'cn_api' | 'global_api' | 'gateway';
+
+export const PROVIDER_CATEGORIES: { id: ProviderCategory; label: string }[] = [
+  { id: 'subscription', label: '订阅与编码' },
+  { id: 'cn_api', label: '国产平台' },
+  { id: 'global_api', label: '海外账单' },
+  { id: 'gateway', label: '聚合与通用' },
+];
 
 export type AgyMode = 'auto' | 'o_auth_cloud_code' | 'local_cli';
 export type QuotaStatus = 'live' | 'cached' | 'auth_required' | 'unavailable' | 'error';
@@ -120,7 +139,15 @@ export interface DashboardState {
 
 export const PROVIDER_META: Record<
   AccountKind,
-  { name: string; short: string; defaultLabel: string; accent: string; desc: string }
+  {
+    name: string;
+    short: string;
+    defaultLabel: string;
+    accent: string;
+    desc: string;
+    category: ProviderCategory;
+    hint: string;
+  }
 > = {
   open_ai: {
     name: 'OpenAI',
@@ -128,6 +155,8 @@ export const PROVIDER_META: Record<
     defaultLabel: 'ChatGPT Plus',
     accent: '#10a37f',
     desc: 'ChatGPT 与 Codex 统一额度池 (wham/usage)',
+    category: 'subscription',
+    hint: '本机 ~/.codex/auth.json',
   },
   google: {
     name: 'Google',
@@ -135,6 +164,8 @@ export const PROVIDER_META: Record<
     defaultLabel: 'Gemini Pro',
     accent: '#38bdf8',
     desc: 'Antigravity 开发池 + 独立 Gemini App / 网页端',
+    category: 'subscription',
+    hint: 'Google OAuth / agy CLI',
   },
   claude: {
     name: 'Claude',
@@ -142,6 +173,8 @@ export const PROVIDER_META: Record<
     defaultLabel: 'Claude Pro',
     accent: '#d97757',
     desc: 'Claude Pro / Max & Claude Code (5h / 7d)',
+    category: 'subscription',
+    hint: '本机 ~/.claude/.credentials.json',
   },
   grok: {
     name: 'Grok',
@@ -149,6 +182,8 @@ export const PROVIDER_META: Record<
     defaultLabel: 'SuperGrok',
     accent: '#a3a3a3',
     desc: 'xAI SuperGrok / Grok Build (Token 或网页桥接)',
+    category: 'subscription',
+    hint: 'Token 或网页桥接',
   },
   copilot: {
     name: 'Copilot',
@@ -156,6 +191,35 @@ export const PROVIDER_META: Record<
     defaultLabel: 'GitHub Copilot',
     accent: '#818cf8',
     desc: 'GitHub Copilot 高级请求 / Chat 月度配额',
+    category: 'subscription',
+    hint: 'GitHub Token',
+  },
+  cursor: {
+    name: 'Cursor',
+    short: 'Cursor',
+    defaultLabel: 'Cursor Pro',
+    accent: '#94a3b8',
+    desc: '个人套餐用量 (Session Cookie) 或团队账单 Admin API',
+    category: 'subscription',
+    hint: 'WorkosCursorSessionToken / Admin Key',
+  },
+  zhipu: {
+    name: '智谱 GLM',
+    short: 'GLM',
+    defaultLabel: 'GLM Coding',
+    accent: '#3b82f6',
+    desc: '智谱 BigModel / Z.ai GLM Coding Plan (5h / 周 / MCP)',
+    category: 'cn_api',
+    hint: 'API Key (.cn / z.ai)',
+  },
+  mini_max: {
+    name: 'MiniMax',
+    short: 'MiniMax',
+    defaultLabel: 'MiniMax Coding',
+    accent: '#f43f5e',
+    desc: 'MiniMax / 海螺 Coding Plan (5h / 周度窗口)',
+    category: 'cn_api',
+    hint: 'Coding Plan API Key',
   },
   deep_seek: {
     name: 'DeepSeek',
@@ -163,6 +227,71 @@ export const PROVIDER_META: Record<
     defaultLabel: 'DeepSeek API',
     accent: '#60a5fa',
     desc: '官方 API 账户余额查询 (CNY / USD)',
+    category: 'cn_api',
+    hint: 'API Key',
+  },
+  moonshot: {
+    name: 'Moonshot',
+    short: 'Kimi',
+    defaultLabel: 'Kimi API',
+    accent: '#2dd4bf',
+    desc: 'Kimi 开放平台余额 (.cn / .ai) 及 Kimi Code 订阅窗口',
+    category: 'cn_api',
+    hint: 'API Key / Kimi Code Key',
+  },
+  silicon_flow: {
+    name: '硅基流动',
+    short: 'SF',
+    defaultLabel: 'SiliconFlow',
+    accent: '#7c3aed',
+    desc: '硅基流动 .cn / .com 官方账户余额（含充值与赠金）',
+    category: 'cn_api',
+    hint: 'API Key',
+  },
+  open_ai_api: {
+    name: 'OpenAI API',
+    short: 'OAI API',
+    defaultLabel: 'OpenAI Org',
+    accent: '#14b8a6',
+    desc: 'Organization Costs API 本月消费（需 sk-admin Key）',
+    category: 'global_api',
+    hint: 'Admin Key (sk-admin-...)',
+  },
+  anthropic_api: {
+    name: 'Anthropic API',
+    short: 'Ant API',
+    defaultLabel: 'Anthropic Org',
+    accent: '#e07a5f',
+    desc: 'Admin Cost Report 本月消费（需 sk-ant-admin Key）',
+    category: 'global_api',
+    hint: 'Admin Key (sk-ant-admin-...)',
+  },
+  mistral: {
+    name: 'Mistral AI',
+    short: 'Mistral',
+    defaultLabel: 'Mistral Org',
+    accent: '#f97316',
+    desc: 'Mistral Admin Usage 本月消费（Enterprise Key）',
+    category: 'global_api',
+    hint: 'Admin API Key',
+  },
+  perplexity: {
+    name: 'Perplexity',
+    short: 'PPLX',
+    defaultLabel: 'Perplexity API',
+    accent: '#06b6d4',
+    desc: 'Analytics Credit Usage 本月消费（Org Key）',
+    category: 'global_api',
+    hint: 'Org Analytics Key',
+  },
+  together: {
+    name: 'Together AI',
+    short: 'Together',
+    defaultLabel: 'Together API',
+    accent: '#6366f1',
+    desc: 'Billing Usage API 本月消费（Org Key）',
+    category: 'global_api',
+    hint: 'API Key',
   },
   open_router: {
     name: 'OpenRouter',
@@ -170,19 +299,25 @@ export const PROVIDER_META: Record<
     defaultLabel: 'OpenRouter',
     accent: '#34d399',
     desc: 'OpenRouter Credits 总额与已用额度',
+    category: 'gateway',
+    hint: 'API Key',
   },
-  moonshot: {
-    name: 'Moonshot',
-    short: 'Kimi',
-    defaultLabel: 'Kimi API',
-    accent: '#2dd4bf',
-    desc: 'Moonshot / Kimi 开放平台可用余额 (.cn / .ai)',
+  one_api: {
+    name: 'One-API 网关',
+    short: 'Relay',
+    defaultLabel: '中转网关',
+    accent: '#8b5cf6',
+    desc: '兼容 New-API / One-API / AIHubMix / LiteLLM 账单与余量',
+    category: 'gateway',
+    hint: 'Base URL + Token',
   },
   custom: {
     name: '自定义 AI',
     short: 'AI',
     defaultLabel: '自定义服务',
-    accent: '#fbbf24',
+    accent: '#f59e0b',
     desc: '任意 HTTPS JSON 余额 / 百分比接口',
+    category: 'gateway',
+    hint: 'URL + JSON 路径',
   },
 };

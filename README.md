@@ -24,9 +24,13 @@ Built with **Tauri 2**, **Rust**, **React 19**, **Motion**, and **[Glisse](https
 | :---: | :---: | :---: |
 | ![Collapsed Pill](docs/screenshots/collapsed-dark.png) | ![Expanded Dark](docs/screenshots/expanded-dark.png) | ![Expanded Light](docs/screenshots/expanded-light.png) |
 
-| Glisse Liquid Glass Account Studio (Unlimited Accounts) |
+| Apple HIG Inset Grouped Settings (19 AI Protocols) |
 | :---: |
 | ![Settings Studio](docs/screenshots/settings-accounts.png) |
+
+| Categorized Protocol Picker (4 Categories + Search + Liquid Glass Motion) |
+| :---: |
+| ![Provider Picker](docs/screenshots/settings-providers.png) |
 
 ---
 
@@ -35,8 +39,8 @@ Built with **Tauri 2**, **Rust**, **React 19**, **Motion**, and **[Glisse](https
 Most quota trackers hard-code a fixed list of 2–3 tools or show outdated 2025 quota splits. **QuotaGlass** reflects the **actual late-2026 subscription architecture** and scales effortlessly from **1 account to 10, 20, or more**:
 
 - **No account count limits** — add unlimited accounts per provider; the collapsed capsule prioritizes your most urgent readings with a `+N` overflow badge, while the expanded island offers provider filter tabs, instant search (`5+` accounts), and a compact density switch.
-- **9 provider adapters out of the box** — OpenAI, Google (Gemini / Antigravity), Anthropic Claude, xAI Grok, GitHub Copilot, DeepSeek, OpenRouter, Moonshot / Kimi, and any **Custom HTTPS JSON** AI endpoint.
-- **True optical Liquid Glass UI** — powered by [`0kzh/glisse`](https://github.com/0kzh/glisse) (`--lg-corner-shape: squircle`, live optical refraction toggle, dark / light / system modes) and zero-bounce `Motion` springs.
+- **19 first-class AI protocols + universal gateways** — Subscriptions & Coding (OpenAI, Google Gemini / Antigravity, Claude, Cursor, Grok, GitHub Copilot), Domestic APIs & Coding Plans (Zhipu GLM / Z.ai, MiniMax, DeepSeek, Moonshot / Kimi & Kimi Code, SiliconFlow), Enterprise Spend APIs (OpenAI / Anthropic / Mistral / Perplexity / Together), plus **OpenRouter, One-API / New-API relays, and Custom HTTPS JSON**.
+- **Liquid Glass optics & choreography** — powered by [`0kzh/glisse`](https://github.com/0kzh/glisse) and `motion/react`: sliding `layoutId` frosted glass lens tabs, `ResizeObserver`-measured `LiquidDisclosure` drawers (`bounce: 0`), feathered optical scroll masks, rotating chevrons, unified `0.96` tactile press scale, and full `prefers-reduced-motion` support.
 - **Honest data only** — every service displays its exact provenance (`Official API`, `agy CLI`, `Browser Bridge`, `Cached`, `Auth Required`, or `Unavailable`). API-balance accounts show exact currency balances (`¥42.50`, `$17.50`) rather than invented percentages.
 - **Zero plaintext credentials** — all OAuth tokens and API keys are stored exclusively inside **Windows Credential Manager** (with automatic char-boundary chunking to bypass Windows' 2,560-byte blob limit). SQLite stores only non-secret account labels, metadata, and cached quota snapshots.
 
@@ -51,9 +55,15 @@ Most quota trackers hard-code a fixed list of 2–3 tools or show outdated 2025 
 | **Claude** | Claude Pro / Max & Claude Code | Unified 5h session, 7d weekly, and scoped model buckets (e.g. Opus). | `GET api.anthropic.com/api/oauth/usage` (`~/.claude/.credentials.json`) |
 | **Grok** | SuperGrok / Grok Build & Web | Direct billing credits pool or Browser Bridge (`grok.com`). | `GET cli-chat-proxy.grok.com/v1/billing?format=credits` + Browser Bridge |
 | **GitHub Copilot** | Premium interactions, Chat & Completions | Monthly cycle per seat/plan. | `GET api.github.com/copilot_internal/user` |
+| **Cursor** | Personal plan / Team spend | Plan `%` + Auto/API sub-windows; Team spend (optional budget `%`) | `GET cursor.com/api/usage-summary` / `POST api.cursor.com/teams/spend` |
+| **Zhipu GLM / Z.ai** | GLM Coding Plan (`.cn` / `z.ai`) | 5h / weekly / MCP tool call `%` | `GET open.bigmodel.cn/api/monitor/usage/quota/limit` |
+| **MiniMax** | MiniMax Coding Plan | 5h / weekly window remaining `%` | `GET api.minimaxi.com/v1/api/openplatform/coding_plan/remains` |
 | **DeepSeek** | API Balance (`CNY` / `USD`) | Balance-only (no fabricated `%`). | `GET api.deepseek.com/user/balance` |
+| **Moonshot / Kimi** | API Balance (`.cn` / `.ai`) & Kimi Code | Balance mode or Kimi Code 5m/5h/weekly `%` | `GET api.moonshot.{cn\|ai}/v1/users/me/balance` / `api.kimi.com/coding/v1/usages` |
+| **SiliconFlow** | Total Balance (`.cn` / `.com`) | Real currency + charge/gift breakdown | `GET api.siliconflow.{cn\|com}/v1/user/info` |
+| **OpenAI / Anthropic / Mistral / Perplexity / Together Org APIs** | Official Org Spend / Billing APIs | Monthly spent `$` (optional USD budget cap for `%`) | Costs / Cost Report / Admin Usage / Billing Usage |
 | **OpenRouter** | Credits remaining vs total purchased | Real remaining `$` and `%`. | `GET openrouter.ai/api/v1/credits` |
-| **Moonshot / Kimi** | Available API Balance (`.cn` / `.ai`) | Balance-only (no fabricated `%`). | `GET api.moonshot.{cn\|ai}/v1/users/me/balance` |
+| **One-API / New-API Gateway** | Universal OpenAI-compatible relays (VoAPI, AIHubMix, LiteLLM) | Remaining `$` & `%` (fallback `/api/user/self`) | `{base}/v1/dashboard/billing/*` |
 | **Custom AI** | Any HTTPS JSON endpoint | Extracts numeric balance or `%` via JSON dot-path (e.g. `data.balance`). | Bearer token + user-defined HTTPS URL |
 
 > Detailed technical notes & limitations live in [`docs/QUOTA_API_MATRIX.md`](docs/QUOTA_API_MATRIX.md).
@@ -109,7 +119,7 @@ Real measurements collected over a 60-second idle window (**v0.1.0 baseline**, c
 ## Quick Start
 
 ### Install (Windows 10 / 11 x64)
-Download `QuotaGlass_0.2.0_x64-setup.exe` (NSIS, per-user, no admin required) or `QuotaGlass_0.2.0_x64_en-US.msi` from [Releases](https://github.com/haoyuliu-hub/quotaglass/releases).
+Download `QuotaGlass_0.3.0_x64-setup.exe` (NSIS, per-user, no admin required) or `QuotaGlass_0.3.0_x64_en-US.msi` from [Releases](https://github.com/haoyuliu-hub/quotaglass/releases).
 
 On first launch, QuotaGlass **read-only imports** your local `~/.codex/auth.json` (if present) straight into Windows Credential Manager without modifying the source file. Add any additional OpenAI, Google, Claude, Grok, Copilot, DeepSeek, OpenRouter, Moonshot, or Custom accounts inside **Settings → 账号管理**.
 

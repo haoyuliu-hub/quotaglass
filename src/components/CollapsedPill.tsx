@@ -48,7 +48,8 @@ export function CollapsedPill({
         key="pill-vertical"
         initial={{ opacity: 0, scale: 0.96 }}
         animate={{ opacity: 1, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.96 }}
+        exit={{ opacity: 0, scale: 0.97 }}
+        whileTap={{ scale: 0.97 }}
         transition={{ type: 'spring', duration: 0.3, bounce: 0 }}
         style={{ width: '100%', height: '100%' }}
       >
@@ -125,7 +126,8 @@ export function CollapsedPill({
       key="pill-horizontal"
       initial={{ opacity: 0, scale: 0.96 }}
       animate={{ opacity: 1, scale: 1 }}
-      exit={{ opacity: 0, scale: 0.96 }}
+      exit={{ opacity: 0, scale: 0.97 }}
+      whileTap={{ scale: 0.97 }}
       transition={{ type: 'spring', duration: 0.3, bounce: 0 }}
       style={{ width: '100%', height: '100%' }}
     >
@@ -227,6 +229,7 @@ export function CollapsedPill({
             {formatPercent(lowestPct)}
           </span>
           <span
+            className={isRefreshing ? 'qg-live-pulse' : undefined}
             style={{
               width: 5,
               height: 5,

@@ -254,12 +254,11 @@ pub fn remove_account_credentials(
         AccountKind::OpenAi => secrets::delete_openai_secret(&account_id).map_err(|e| e.to_string())?,
         AccountKind::Google => secrets::delete_google_secret(&account_id).map_err(|e| e.to_string())?,
         AccountKind::Claude => secrets::delete_claude_secret(&account_id).map_err(|e| e.to_string())?,
-        AccountKind::Grok => secrets::delete_api_key_secret("grok", &account_id).map_err(|e| e.to_string())?,
-        AccountKind::Copilot => secrets::delete_api_key_secret("copilot", &account_id).map_err(|e| e.to_string())?,
-        AccountKind::DeepSeek => secrets::delete_api_key_secret("deep_seek", &account_id).map_err(|e| e.to_string())?,
-        AccountKind::OpenRouter => secrets::delete_api_key_secret("open_router", &account_id).map_err(|e| e.to_string())?,
-        AccountKind::Moonshot => secrets::delete_api_key_secret("moonshot", &account_id).map_err(|e| e.to_string())?,
-        AccountKind::Custom => secrets::delete_api_key_secret("custom", &account_id).map_err(|e| e.to_string())?,
+        other => {
+            if let Some(tag) = other.api_key_tag() {
+                secrets::delete_api_key_secret(tag, &account_id).map_err(|e| e.to_string())?;
+            }
+        }
     }
     let state = app.state::<AppState>();
     let cached = poller::load_cached_account_states(&state.db);
@@ -275,15 +274,9 @@ pub async fn save_account_api_key(
     kind: AccountKind,
     token: String,
 ) -> Result<DashboardState, String> {
-    let tag = match kind {
-        AccountKind::Grok => "grok",
-        AccountKind::Copilot => "copilot",
-        AccountKind::DeepSeek => "deep_seek",
-        AccountKind::OpenRouter => "open_router",
-        AccountKind::Moonshot => "moonshot",
-        AccountKind::Custom => "custom",
-        _ => return Err("该平台请使用对应的 OAuth / 文件导入方式".into()),
-    };
+    let tag = kind
+        .api_key_tag()
+        .ok_or_else(|| "该平台请使用对应的 OAuth / 文件导入方式".to_string())?;
     secrets::save_api_key_secret(tag, &account_id, &token).map_err(|e| e.to_string())?;
     refresh_account(app, account_id).await
 }

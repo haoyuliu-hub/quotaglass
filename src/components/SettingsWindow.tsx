@@ -1,17 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button, Glass, SegmentedControl, Slider, Switch } from 'glisse';
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
 import {
   Bell,
-  ChevronDown,
-  ChevronRight,
   FolderOpen,
   Globe,
   KeyRound,
   Plus,
   RefreshCw,
+  Search,
   ShieldCheck,
   Sliders,
   Trash2,
@@ -23,11 +23,19 @@ import {
   type AgyMode,
   type AppSettings,
   type DashboardState,
+  PROVIDER_CATEGORIES,
   PROVIDER_META,
+  type ProviderCategory,
   type ThemeMode,
 } from '../types';
 import { accountMetricLabel, applyThemeWithSuppression } from '../utils/format';
 import { ProviderGlyph } from './BrandIcons';
+import {
+  LIQUID_EASE,
+  LIQUID_SPRING,
+  LiquidChevron,
+  LiquidDisclosure,
+} from './LiquidMotion';
 
 type SectionId = 'accounts' | 'appearance' | 'notifications' | 'bridge' | 'about';
 
@@ -35,12 +43,36 @@ const ALL_KINDS: AccountKind[] = [
   'open_ai',
   'google',
   'claude',
+  'cursor',
   'grok',
   'copilot',
+  'zhipu',
+  'mini_max',
   'deep_seek',
-  'open_router',
   'moonshot',
+  'silicon_flow',
+  'open_ai_api',
+  'anthropic_api',
+  'mistral',
+  'perplexity',
+  'together',
+  'open_router',
+  'one_api',
   'custom',
+];
+
+const ORG_SPEND_KINDS = new Set<AccountKind>([
+  'open_ai_api',
+  'anthropic_api',
+  'mistral',
+  'perplexity',
+  'together',
+]);
+
+const RELAY_PRESETS = [
+  { label: 'New-API / One-API', url: 'https://api.example.com', name: 'New-API 网关' },
+  { label: 'AIHubMix', url: 'https://aihubmix.com', name: 'AIHubMix' },
+  { label: 'LiteLLM 本地', url: 'http://127.0.0.1:4000', name: 'LiteLLM 本地网关' },
 ];
 
 function sanitizeTokenInput(raw: string): string {
@@ -67,13 +99,32 @@ export function SettingsWindow() {
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [showOAuthClient, setShowOAuthClient] = useState(false);
 
-  const [newKind, setNewKind] = useState<AccountKind>('claude');
+  const [newCategory, setNewCategory] = useState<ProviderCategory>('subscription');
+  const [pickerQuery, setPickerQuery] = useState('');
+  const [newKind, setNewKind] = useState<AccountKind>('cursor');
   const [newLabel, setNewLabel] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
+  const reduceMotion = useReducedMotion();
 
   const [tokenDrafts, setTokenDrafts] = useState<Record<string, string>>({});
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
+
+  const pickerKinds = useMemo(() => {
+    const q = pickerQuery.trim().toLowerCase();
+    if (q) {
+      return ALL_KINDS.filter((k) => {
+        const meta = PROVIDER_META[k];
+        return (
+          meta.name.toLowerCase().includes(q) ||
+          meta.short.toLowerCase().includes(q) ||
+          meta.desc.toLowerCase().includes(q) ||
+          k.includes(q)
+        );
+      });
+    }
+    return ALL_KINDS.filter((k) => PROVIDER_META[k].category === newCategory);
+  }, [newCategory, pickerQuery]);
 
   useEffect(() => {
     document.body.classList.add('settings-mode');
@@ -154,9 +205,14 @@ export function SettingsWindow() {
       agy_mode: 'auto',
       agy_profile_dir: null,
       enable_legacy_gemini_cli: false,
-      region: newKind === 'moonshot' ? 'cn' : null,
-      custom_endpoint: newKind === 'custom' ? '' : null,
-      custom_json_path: newKind === 'custom' ? 'data.balance' : null,
+      region:
+        newKind === 'moonshot' || newKind === 'zhipu' || newKind === 'mini_max' || newKind === 'silicon_flow'
+          ? 'cn'
+          : newKind === 'cursor'
+            ? 'personal'
+            : null,
+      custom_endpoint: newKind === 'custom' || newKind === 'one_api' ? '' : null,
+      custom_json_path: newKind === 'custom' ? 'data.balance' : newKind === 'one_api' ? '' : null,
       custom_unit: newKind === 'custom' ? 'USD' : null,
     };
     try {
@@ -349,34 +405,65 @@ export function SettingsWindow() {
               </div>
             </div>
 
-            {navItems.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className="qg-nav-item"
-                data-active={tab === item.id}
-                onClick={() => setTab(item.id)}
-              >
-                <span className="qg-nav-icon" style={{ display: 'flex', flexShrink: 0 }}>
-                  {item.icon}
-                </span>
-                <span>{item.label}</span>
-              </button>
-            ))}
+            <LayoutGroup id="settings-nav">
+              {navItems.map((item) => {
+                const active = tab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="qg-nav-item"
+                    data-active={active}
+                    onClick={() => setTab(item.id)}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="qg-nav-lens"
+                        className="qg-nav-lens"
+                        transition={reduceMotion ? { duration: 0.01 } : LIQUID_SPRING}
+                      />
+                    )}
+                    <span className="qg-nav-inner">
+                      <span className="qg-nav-icon" style={{ display: 'flex', flexShrink: 0 }}>
+                        {item.icon}
+                      </span>
+                      <span>{item.label}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </LayoutGroup>
           </Glass>
         </aside>
 
         {/* Plain Inset Grouped workspace */}
-        <main className="island-scroll" style={{ padding: '22px 28px 36px 16px' }}>
+        <main className="island-scroll island-scroll-fade" style={{ padding: '22px 28px 36px 16px' }}>
           <div style={{ maxWidth: 660, width: '100%', display: 'flex', flexDirection: 'column' }}>
-            {notice && (
-              <div
-                className={notice.kind === 'ok' ? 'badge-ok' : 'badge-crit'}
-                style={{ padding: '8px 13px', borderRadius: 12, fontSize: 12.5, fontWeight: 520, marginBottom: 14 }}
+            <AnimatePresence>
+              {notice && (
+                <motion.div
+                  key="qg-notice"
+                  initial={reduceMotion ? { opacity: 1 } : { opacity: 0, y: -6, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.99 }}
+                  transition={{ duration: reduceMotion ? 0.01 : 0.18, ease: LIQUID_EASE }}
+                  className={notice.kind === 'ok' ? 'badge-ok' : 'badge-crit'}
+                  style={{ padding: '8px 13px', borderRadius: 12, fontSize: 12.5, fontWeight: 520, marginBottom: 14 }}
+                >
+                  {notice.text}
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={tab}
+                initial={reduceMotion ? { opacity: 1 } : { opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                transition={{ duration: reduceMotion ? 0.01 : 0.18, ease: LIQUID_EASE }}
+                style={{ display: 'flex', flexDirection: 'column' }}
               >
-                {notice.text}
-              </div>
-            )}
 
             {tab === 'accounts' && (
               <>
@@ -396,41 +483,78 @@ export function SettingsWindow() {
                   </Button>
                 </div>
 
-                {showAddForm && (
+                <LiquidDisclosure open={showAddForm}>
                   <div
                     className="qg-inset-group"
                     style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 18 }}
                   >
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
-                      {ALL_KINDS.map((k) => {
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                      <SegmentedControl
+                        aria-label="协议分类"
+                        items={PROVIDER_CATEGORIES.map((c) => ({ value: c.id, label: c.label }))}
+                        value={newCategory}
+                        onValueChange={(v) => {
+                          const cat = v as ProviderCategory;
+                          setNewCategory(cat);
+                          setPickerQuery('');
+                          const first = ALL_KINDS.find((k) => PROVIDER_META[k].category === cat);
+                          if (first) setNewKind(first);
+                        }}
+                      />
+                      <div style={{ position: 'relative', flex: '1 1 160px', minWidth: 150 }}>
+                        <Search
+                          size={12}
+                          style={{
+                            position: 'absolute',
+                            left: 9,
+                            top: '50%',
+                            transform: 'translateY(-50%)',
+                            color: 'var(--text-tertiary)',
+                            pointerEvents: 'none',
+                          }}
+                        />
+                        <input
+                          className="qg-input"
+                          style={{ width: '100%', paddingLeft: 27, paddingTop: 5, paddingBottom: 5, fontSize: 11.5 }}
+                          placeholder="搜索 19 类协议..."
+                          value={pickerQuery}
+                          onChange={(e) => setPickerQuery(e.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 7 }}>
+                      {pickerKinds.map((k) => {
                         const meta = PROVIDER_META[k];
                         const active = newKind === k;
                         return (
                           <button
                             key={k}
                             type="button"
+                            className="qg-provider-tile"
+                            data-active={active}
                             onClick={() => setNewKind(k)}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: 8,
-                              padding: '8px 10px',
-                              borderRadius: 10,
-                              border: active ? '1px solid var(--accent-focus)' : '1px solid var(--glass-border-subtle)',
-                              background: active ? 'var(--glass-surface-hover)' : 'var(--glass-surface)',
-                              color: 'var(--text-primary)',
-                              cursor: 'pointer',
-                              textAlign: 'left',
-                            }}
                           >
                             <span style={{ color: meta.accent, display: 'flex', flexShrink: 0 }}>
                               <ProviderGlyph kind={k} size={14} />
                             </span>
-                            <span style={{ fontSize: 12, fontWeight: active ? 620 : 500 }}>{meta.name}</span>
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontSize: 12, fontWeight: active ? 620 : 520, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {meta.name}
+                              </div>
+                              <div style={{ fontSize: 10, color: 'var(--text-tertiary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {meta.hint}
+                              </div>
+                            </div>
                           </button>
                         );
                       })}
                     </div>
+
+                    <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)', lineHeight: 1.45 }}>
+                      {PROVIDER_META[newKind].desc}
+                    </div>
+
                     <div style={{ display: 'flex', gap: 8 }}>
                       <input
                         className="qg-input"
@@ -450,7 +574,7 @@ export function SettingsWindow() {
                       </Button>
                     </div>
                   </div>
-                )}
+                </LiquidDisclosure>
 
                 {/* Unified Inset Grouped accounts list */}
                 <div className="qg-inset-group">
@@ -462,12 +586,8 @@ export function SettingsWindow() {
                     const metric = accountMetricLabel(acc);
                     const hasReading = acc.connected && metric !== '—';
                     const isTokenProvider =
-                      kind === 'grok' ||
-                      kind === 'copilot' ||
-                      kind === 'deep_seek' ||
-                      kind === 'open_router' ||
-                      kind === 'moonshot' ||
-                      kind === 'custom';
+                      kind !== 'open_ai' && kind !== 'google' && kind !== 'claude';
+                    const isOrgSpendProvider = ORG_SPEND_KINDS.has(kind);
 
                     return (
                       <div key={acc.config.id}>
@@ -535,7 +655,7 @@ export function SettingsWindow() {
                                 </span>
                               )}
                               <span style={{ color: 'var(--text-tertiary)', display: 'flex' }}>
-                                {isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                                <LiquidChevron open={isOpen} size={15} />
                               </span>
                             </div>
                           </button>
@@ -553,7 +673,7 @@ export function SettingsWindow() {
                           </button>
                         </div>
 
-                        {isOpen && (
+                        <LiquidDisclosure open={isOpen}>
                           <div
                             style={{
                               borderTop: '0.5px solid var(--glass-border-subtle)',
@@ -673,13 +793,14 @@ export function SettingsWindow() {
                             {isTokenProvider && (
                               <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
                                 {kind === 'moonshot' && (
-                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
-                                    <span style={{ color: 'var(--text-secondary)' }}>区域</span>
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, gap: 8, flexWrap: 'wrap' }}>
+                                    <span style={{ color: 'var(--text-secondary)' }}>模式 / 区域</span>
                                     <SegmentedControl
-                                      aria-label="Moonshot 区域"
+                                      aria-label="Moonshot 模式"
                                       items={[
                                         { value: 'cn', label: '国内 (.cn)' },
                                         { value: 'ai', label: '国际 (.ai)' },
+                                        { value: 'kimi_code', label: 'Kimi Code' },
                                       ]}
                                       value={acc.config.region ?? 'cn'}
                                       onValueChange={(region) =>
@@ -687,6 +808,120 @@ export function SettingsWindow() {
                                       }
                                     />
                                   </div>
+                                )}
+
+                                {(kind === 'zhipu' || kind === 'mini_max' || kind === 'silicon_flow') && (
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
+                                    <span style={{ color: 'var(--text-secondary)' }}>节点</span>
+                                    <SegmentedControl
+                                      aria-label={`${meta.name} 节点`}
+                                      items={[
+                                        { value: 'cn', label: '国内 (.cn)' },
+                                        { value: 'global', label: '国际 (Global)' },
+                                      ]}
+                                      value={acc.config.region ?? 'cn'}
+                                      onValueChange={(region) =>
+                                        void handleUpsertAccount({ ...acc.config, region })
+                                      }
+                                    />
+                                  </div>
+                                )}
+
+                                {kind === 'cursor' && (
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
+                                      <span style={{ color: 'var(--text-secondary)' }}>模式</span>
+                                      <SegmentedControl
+                                        aria-label="Cursor 模式"
+                                        items={[
+                                          { value: 'personal', label: '个人订阅' },
+                                          { value: 'team', label: 'Team Admin' },
+                                        ]}
+                                        value={acc.config.region ?? 'personal'}
+                                        onValueChange={(region) =>
+                                          void handleUpsertAccount({ ...acc.config, region })
+                                        }
+                                      />
+                                    </div>
+                                    {acc.config.region === 'team' && (
+                                      <input
+                                        className="qg-input"
+                                        placeholder="月预算上限 USD（选填，填后显示百分比）"
+                                        value={acc.config.custom_unit ?? ''}
+                                        onChange={(e) =>
+                                          void handleUpsertAccount({
+                                            ...acc.config,
+                                            custom_unit: e.target.value.trim() || null,
+                                          })
+                                        }
+                                      />
+                                    )}
+                                  </div>
+                                )}
+
+                                {kind === 'one_api' && (
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                      {RELAY_PRESETS.map((preset) => (
+                                        <button
+                                          key={preset.label}
+                                          type="button"
+                                          className="qg-link-btn"
+                                          style={{
+                                            padding: '2px 7px',
+                                            background: 'var(--glass-surface-hover)',
+                                            border: '0.5px solid var(--glass-border-subtle)',
+                                          }}
+                                          onClick={() =>
+                                            void handleUpsertAccount({
+                                              ...acc.config,
+                                              custom_endpoint: preset.url,
+                                            })
+                                          }
+                                        >
+                                          {preset.label}
+                                        </button>
+                                      ))}
+                                    </div>
+                                    <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 7 }}>
+                                      <input
+                                        className="qg-input"
+                                        placeholder="https://api.example.com"
+                                        value={acc.config.custom_endpoint ?? ''}
+                                        onChange={(e) =>
+                                          void handleUpsertAccount({
+                                            ...acc.config,
+                                            custom_endpoint: e.target.value.trim(),
+                                          })
+                                        }
+                                      />
+                                      <input
+                                        className="qg-input"
+                                        placeholder="New-Api-User ID (选填)"
+                                        value={acc.config.custom_json_path ?? ''}
+                                        onChange={(e) =>
+                                          void handleUpsertAccount({
+                                            ...acc.config,
+                                            custom_json_path: e.target.value.trim() || null,
+                                          })
+                                        }
+                                      />
+                                    </div>
+                                  </div>
+                                )}
+
+                                {isOrgSpendProvider && (
+                                  <input
+                                    className="qg-input"
+                                    placeholder="月预算上限 USD（选填，例如 100；填后显示百分比）"
+                                    value={acc.config.custom_unit ?? ''}
+                                    onChange={(e) =>
+                                      void handleUpsertAccount({
+                                        ...acc.config,
+                                        custom_unit: e.target.value.trim() || null,
+                                      })
+                                    }
+                                  />
                                 )}
 
                                 {kind === 'custom' && (
@@ -732,7 +967,11 @@ export function SettingsWindow() {
                                     type="password"
                                     className="qg-input"
                                     style={{ flex: 1, minWidth: 200 }}
-                                    placeholder={`粘贴 ${meta.name} API Key 或 Token`}
+                                    placeholder={
+                                      kind === 'cursor' && acc.config.region !== 'team'
+                                        ? '粘贴 WorkosCursorSessionToken Cookie 值'
+                                        : `粘贴 ${meta.name} API Key 或 Token`
+                                    }
                                     value={tokenDrafts[acc.config.id] ?? ''}
                                     onChange={(e) =>
                                       setTokenDrafts((prev) => ({
@@ -793,7 +1032,7 @@ export function SettingsWindow() {
                               </button>
                             </div>
                           </div>
-                        )}
+                        </LiquidDisclosure>
                       </div>
                     );
                   })}
@@ -821,11 +1060,11 @@ export function SettingsWindow() {
                         {dashboard.google_oauth_client_configured ? '已配置' : '可选'}
                       </span>
                       <span style={{ color: 'var(--text-tertiary)', display: 'flex' }}>
-                        {showOAuthClient ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                        <LiquidChevron open={showOAuthClient} size={15} />
                       </span>
                     </div>
                   </button>
-                  {showOAuthClient && (
+                  <LiquidDisclosure open={showOAuthClient}>
                     <div
                       style={{
                         borderTop: '0.5px solid var(--glass-border-subtle)',
@@ -860,7 +1099,7 @@ export function SettingsWindow() {
                         </Button>
                       </div>
                     </div>
-                  )}
+                  </LiquidDisclosure>
                 </div>
               </>
             )}
@@ -1125,19 +1364,21 @@ export function SettingsWindow() {
                   关于
                 </h1>
                 <div className="qg-inset-group" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div style={{ fontSize: 15, fontWeight: 680 }}>QuotaGlass v0.2.0</div>
+                  <div style={{ fontSize: 15, fontWeight: 680 }}>QuotaGlass v0.3.0</div>
                   <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.6 }}>
-                    Windows 11 液态玻璃多 AI 额度监控悬浮组件，基于 Tauri 2、Rust、React 19、Motion 与 Glisse 构建，MIT 开源许可。所有凭证仅存储于 Windows 凭据管理器。
+                    Windows 11 液态玻璃多 AI 额度监控悬浮组件，支持 19 类主流 AI 协议与通用中转 / 自定义 JSON 接口，基于 Tauri 2、Rust、React 19、Motion 与 Glisse 构建，MIT 开源许可。所有凭证仅存储于 Windows 凭据管理器。
                   </p>
                   <div style={{ height: '0.5px', background: 'var(--glass-border-subtle)' }} />
                   <div style={{ fontSize: 12, color: 'var(--text-tertiary)', lineHeight: 1.8 }}>
-                    <div>UI 材质：0kzh/glisse (MIT)</div>
+                    <div>UI 材质与动效：0kzh/glisse (MIT) · motion/react</div>
                     <div>停靠与 CLI 参考：SeptYagu/codex-usage-overlay (MIT)</div>
                     <div>协议与桥接参考：JoshuaWang2211/ai-quota-deck、steipete/CodexBar、akiiwa-games/usage-float (MIT)</div>
                   </div>
                 </div>
               </>
             )}
+              </motion.div>
+            </AnimatePresence>
           </div>
         </main>
       </div>

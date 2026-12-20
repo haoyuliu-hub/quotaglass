@@ -1,4 +1,16 @@
-import { Code2, Cpu, Sparkles } from 'lucide-react';
+import {
+  Activity,
+  Box,
+  Code2,
+  Compass,
+  Cpu,
+  Flame,
+  Layers,
+  Network,
+  Sparkles,
+  Waves,
+  Zap,
+} from 'lucide-react';
 import type { AccountKind } from '../types';
 
 export function OpenAiGlyph({ size = 14 }: { size?: number }) {
@@ -75,10 +87,30 @@ export function ProviderGlyph({ kind, size = 14 }: { kind: AccountKind; size?: n
       return <GrokGlyph size={size} />;
     case 'copilot':
       return <Code2 size={size} strokeWidth={2.1} />;
+    case 'cursor':
+      return <Box size={size} strokeWidth={2.1} />;
+    case 'zhipu':
+      return <Layers size={size} strokeWidth={2.1} />;
+    case 'mini_max':
+      return <Waves size={size} strokeWidth={2.1} />;
     case 'deep_seek':
       return <DeepSeekGlyph size={size} />;
     case 'open_router':
       return <Sparkles size={size} strokeWidth={2.1} />;
+    case 'silicon_flow':
+      return <Zap size={size} strokeWidth={2.1} />;
+    case 'one_api':
+      return <Network size={size} strokeWidth={2.1} />;
+    case 'open_ai_api':
+      return <OpenAiGlyph size={size} />;
+    case 'anthropic_api':
+      return <ClaudeGlyph size={size} />;
+    case 'mistral':
+      return <Flame size={size} strokeWidth={2.1} />;
+    case 'perplexity':
+      return <Compass size={size} strokeWidth={2.1} />;
+    case 'together':
+      return <Activity size={size} strokeWidth={2.1} />;
     case 'moonshot':
       return (
         <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">

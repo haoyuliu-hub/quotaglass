@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AccountState } from '../types';
+import { type AccountKind, type AccountState, PROVIDER_META } from '../types';
 import {
   accountMetricLabel,
   filterAccounts,
@@ -62,5 +62,40 @@ describe('format and multi-account helpers', () => {
     expect(accountMetricLabel(list[1])).toBe('¥42.50');
     expect(filterAccounts(list, 'deep_seek', '')).toHaveLength(1);
     expect(filterAccounts(list, 'all', 'claude')).toHaveLength(1);
+  });
+
+  it('defines metadata and filters for all 19 supported AI protocols', () => {
+    const kinds: AccountKind[] = [
+      'open_ai',
+      'google',
+      'claude',
+      'grok',
+      'copilot',
+      'cursor',
+      'zhipu',
+      'mini_max',
+      'deep_seek',
+      'open_router',
+      'moonshot',
+      'silicon_flow',
+      'one_api',
+      'open_ai_api',
+      'anthropic_api',
+      'mistral',
+      'perplexity',
+      'together',
+      'custom',
+    ];
+    expect(Object.keys(PROVIDER_META)).toHaveLength(19);
+    for (const k of kinds) {
+      expect(PROVIDER_META[k].name.length).toBeGreaterThan(0);
+    }
+    const list = [
+      mockAccount('cu1', 'cursor', 'Cursor Pro', 78),
+      mockAccount('zp1', 'zhipu', 'GLM Coding', 82),
+      mockAccount('gw1', 'one_api', 'New-API Gateway', 55, '$12.50'),
+    ];
+    expect(filterAccounts(list, 'cursor', '')).toHaveLength(1);
+    expect(filterAccounts(list, 'one_api', 'gateway')).toHaveLength(1);
   });
 });

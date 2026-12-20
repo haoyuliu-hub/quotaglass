@@ -1,9 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Glass } from 'glisse';
-import { motion } from 'motion/react';
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react';
 import {
-  ChevronDown,
-  ChevronRight,
   Lock,
   Minimize2,
   Plus,
@@ -33,6 +31,12 @@ import {
 } from '../utils/format';
 import { useNowUnix } from '../hooks/useCountdown';
 import { ProviderGlyph } from './BrandIcons';
+import {
+  LIQUID_FAST,
+  LIQUID_SPRING,
+  LiquidChevron,
+  LiquidDisclosure,
+} from './LiquidMotion';
 import { QuotaRing } from './QuotaRing';
 
 interface ExpandedIslandProps {
@@ -70,6 +74,7 @@ export function ExpandedIsland({
   const [expandedModels, setExpandedModels] = useState<Record<string, boolean>>({});
   const [expandedPending, setExpandedPending] = useState<Record<string, boolean>>({});
   const nowUnix = useNowUnix(true);
+  const reduceMotion = useReducedMotion();
 
   const activeProviders = useMemo(() => {
     const map = new Map<AccountKind, number>();
@@ -174,7 +179,7 @@ export function ExpandedIsland({
               {formatRelativeTime(dashboard.last_global_refresh, nowUnix)}
             </span>
             <motion.button
-              whileTap={{ scale: 0.94 }}
+              whileTap={{ scale: 0.96 }}
               type="button"
               className="glass-icon-btn"
               onClick={(e) => {
@@ -187,7 +192,7 @@ export function ExpandedIsland({
               <Plus size={13.5} />
             </motion.button>
             <motion.button
-              whileTap={{ scale: 0.94 }}
+              whileTap={{ scale: 0.96 }}
               type="button"
               className="glass-icon-btn"
               onClick={(e) => {
@@ -201,7 +206,7 @@ export function ExpandedIsland({
               <RefreshCw size={12.5} className={dashboard.is_refreshing ? 'spin-slow' : ''} />
             </motion.button>
             <motion.button
-              whileTap={{ scale: 0.94 }}
+              whileTap={{ scale: 0.96 }}
               type="button"
               className="glass-icon-btn"
               onClick={(e) => {
@@ -214,7 +219,7 @@ export function ExpandedIsland({
               <Settings size={12.5} />
             </motion.button>
             <motion.button
-              whileTap={{ scale: 0.94 }}
+              whileTap={{ scale: 0.96 }}
               type="button"
               className="glass-icon-btn"
               onClick={(e) => {
@@ -240,47 +245,72 @@ export function ExpandedIsland({
             borderBottom: '1px solid var(--glass-border-subtle)',
           }}
         >
-          <nav className="filter-strip" aria-label="平台筛选">
-            <button
-              type="button"
-              className="glass-tab"
-              data-active={providerFilter === 'all'}
-              onClick={() => setProviderFilter('all')}
-            >
-              全部
-              <span className="tabular-nums" style={{ fontSize: 10, color: 'var(--text-tertiary)' }}>
-                {dashboard.accounts.length}
-              </span>
-            </button>
-            {activeProviders.map(([kind, count]) => (
+          <LayoutGroup id="island-filters">
+            <nav className="filter-strip" aria-label="平台筛选">
               <button
-                key={kind}
                 type="button"
                 className="glass-tab"
-                data-active={providerFilter === kind}
-                onClick={() => setProviderFilter(kind)}
+                data-active={providerFilter === 'all'}
+                onClick={() => setProviderFilter('all')}
               >
-                <span style={{ color: PROVIDER_META[kind].accent, display: 'flex' }}>
-                  <ProviderGlyph kind={kind} size={10.5} />
-                </span>
-                <span>{PROVIDER_META[kind].short}</span>
-                {count > 1 && (
-                  <span className="tabular-nums" style={{ fontSize: 10, color: 'var(--text-tertiary)' }}>
-                    {count}
-                  </span>
+                {providerFilter === 'all' && (
+                  <motion.span
+                    layoutId="qg-filter-lens"
+                    className="qg-filter-lens"
+                    transition={reduceMotion ? { duration: 0.01 } : LIQUID_FAST}
+                  />
                 )}
+                <span className="glass-tab-content">
+                  全部
+                  <span className="tabular-nums" style={{ fontSize: 10, color: 'var(--text-tertiary)' }}>
+                    {dashboard.accounts.length}
+                  </span>
+                </span>
               </button>
-            ))}
-          </nav>
+              {activeProviders.map(([kind, count]) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className="glass-tab"
+                  data-active={providerFilter === kind}
+                  onClick={() => setProviderFilter(kind)}
+                >
+                  {providerFilter === kind && (
+                    <motion.span
+                      layoutId="qg-filter-lens"
+                      className="qg-filter-lens"
+                      transition={reduceMotion ? { duration: 0.01 } : LIQUID_FAST}
+                    />
+                  )}
+                  <span className="glass-tab-content">
+                    <span style={{ color: PROVIDER_META[kind].accent, display: 'flex' }}>
+                      <ProviderGlyph kind={kind} size={10.5} />
+                    </span>
+                    <span>{PROVIDER_META[kind].short}</span>
+                    {count > 1 && (
+                      <span className="tabular-nums" style={{ fontSize: 10, color: 'var(--text-tertiary)' }}>
+                        {count}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              ))}
+            </nav>
+          </LayoutGroup>
           <button
             type="button"
             className="glass-tab"
             data-active={compact}
             onClick={() => setCompact((v) => !v)}
             title="切换紧凑 / 详情视图"
-            style={{ flexShrink: 0, padding: '3px 7px' }}
+            style={{
+              flexShrink: 0,
+              padding: '3px 8px',
+              background: compact ? 'var(--glass-surface-hover)' : 'transparent',
+              borderColor: compact ? 'var(--glass-border)' : 'transparent',
+            }}
           >
-            {compact ? '详情' : '紧凑'}
+            <span className="glass-tab-content">{compact ? '详情' : '紧凑'}</span>
           </button>
         </div>
 
@@ -310,73 +340,85 @@ export function ExpandedIsland({
           </div>
         )}
 
-        {/* Airy scrollable account feed (no nested boxes) */}
+        {/* Airy scrollable account feed with feathered optical edges */}
         <div
-          className="island-scroll"
+          className="island-scroll island-scroll-fade"
           style={{
             flex: 1,
-            padding: '14px 16px 16px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: compact ? 8 : 16,
+            padding: '14px 16px 18px',
           }}
         >
-          {visibleAccounts.length === 0 ? (
-            <div style={{ padding: '36px 12px', textAlign: 'center', fontSize: 12, color: 'var(--text-tertiary)' }}>
-              没有匹配的账号
-            </div>
-          ) : compact ? (
-            <div className="qg-inset-group">
-              {visibleAccounts.map((acc, idx) => (
-                <div key={acc.config.id}>
-                  {idx > 0 && <div className="qg-inset-divider" />}
-                  <CompactAccountRow account={acc} onOpenSettings={onOpenSettings} />
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={compact ? 'view-compact' : 'view-detail'}
+              initial={reduceMotion ? { opacity: 1 } : { opacity: 0, scale: 0.99 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.99 }}
+              transition={{ duration: reduceMotion ? 0.01 : 0.16, ease: 'easeOut' }}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: compact ? 8 : 16,
+              }}
+            >
+              {visibleAccounts.length === 0 ? (
+                <div style={{ padding: '36px 12px', textAlign: 'center', fontSize: 12, color: 'var(--text-tertiary)' }}>
+                  没有匹配的账号
                 </div>
-              ))}
-            </div>
-          ) : (
-            <>
-              {connectedAccounts.map((acc, idx) => (
-                <ActiveAccountSection
-                  key={acc.config.id}
-                  account={acc}
-                  nowUnix={nowUnix}
-                  showDivider={idx < connectedAccounts.length - 1}
-                  expandedModels={expandedModels}
-                  onToggleModel={toggleModelDrawer}
-                />
-              ))}
+              ) : compact ? (
+                <div className="qg-inset-group">
+                  {visibleAccounts.map((acc, idx) => (
+                    <div key={acc.config.id}>
+                      {idx > 0 && <div className="qg-inset-divider" />}
+                      <CompactAccountRow account={acc} onOpenSettings={onOpenSettings} />
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <>
+                  {connectedAccounts.map((acc, idx) => (
+                    <ActiveAccountSection
+                      key={acc.config.id}
+                      account={acc}
+                      nowUnix={nowUnix}
+                      showDivider={idx < connectedAccounts.length - 1}
+                      expandedModels={expandedModels}
+                      onToggleModel={toggleModelDrawer}
+                    />
+                  ))}
 
-              {pendingAccounts.length > 0 && (
-                <div style={{ marginTop: connectedAccounts.length > 0 ? 4 : 0 }}>
-                  <div
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 560,
-                      color: 'var(--text-tertiary)',
-                      margin: '0 0 7px 4px',
-                      letterSpacing: '0.01em',
-                    }}
-                  >
-                    待连接
-                  </div>
-                  <div className="qg-inset-group">
-                    {pendingAccounts.map((acc, idx) => (
-                      <div key={acc.config.id}>
-                        {idx > 0 && <div className="qg-inset-divider" style={{ marginLeft: 46 }} />}
-                        <PendingAccountRow
-                          account={acc}
-                          expanded={Boolean(expandedPending[acc.config.id])}
-                          onToggle={() => togglePendingDetail(acc.config.id)}
-                          onOpenSettings={onOpenSettings}
-                        />
+                  {pendingAccounts.length > 0 && (
+                    <div style={{ marginTop: connectedAccounts.length > 0 ? 4 : 0 }}>
+                      <div
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 560,
+                          color: 'var(--text-tertiary)',
+                          margin: '0 0 7px 4px',
+                          letterSpacing: '0.01em',
+                        }}
+                      >
+                        待连接
                       </div>
-                    ))}
-                  </div>
-                </div>
+                      <div className="qg-inset-group">
+                        {pendingAccounts.map((acc, idx) => (
+                          <div key={acc.config.id}>
+                            {idx > 0 && <div className="qg-inset-divider" style={{ marginLeft: 46 }} />}
+                            <PendingAccountRow
+                              account={acc}
+                              expanded={Boolean(expandedPending[acc.config.id])}
+                              onToggle={() => togglePendingDetail(acc.config.id)}
+                              onOpenSettings={onOpenSettings}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
-            </>
-          )}
+            </motion.div>
+          </AnimatePresence>
         </div>
       </Glass>
     </motion.div>
@@ -610,7 +652,7 @@ function PendingAccountRow({
             </div>
           </div>
           <span style={{ color: 'var(--text-tertiary)', display: 'flex', marginLeft: 2 }}>
-            {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+            <LiquidChevron open={expanded} size={13} />
           </span>
         </button>
 
@@ -619,7 +661,7 @@ function PendingAccountRow({
         </button>
       </div>
 
-      {expanded && (
+      <LiquidDisclosure open={expanded}>
         <div
           style={{
             padding: '0 12px 10px 35px',
@@ -649,7 +691,7 @@ function PendingAccountRow({
             </div>
           ))}
         </div>
-      )}
+      </LiquidDisclosure>
     </div>
   );
 }
@@ -761,10 +803,10 @@ function ServiceSection({
               color: 'var(--text-secondary)',
             }}
           >
-            {modelsOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+            <LiquidChevron open={modelsOpen} size={12} />
             <span>各模型独立额度 ({service.models.length})</span>
           </button>
-          {modelsOpen && (
+          <LiquidDisclosure open={modelsOpen}>
             <div
               style={{
                 display: 'flex',
@@ -796,7 +838,7 @@ function ServiceSection({
                 </div>
               ))}
             </div>
-          )}
+          </LiquidDisclosure>
         </div>
       )}
     </div>
@@ -837,15 +879,17 @@ function WindowBar({
         </div>
       </div>
       <div style={{ height: 6, borderRadius: 999, background: 'var(--glass-track)', overflow: 'hidden' }}>
-        <div
+        <motion.div
           className={`bar-fill-${tone}`}
+          initial={false}
+          animate={{ width: `${pct}%` }}
+          transition={LIQUID_SPRING}
           style={{
             height: '100%',
-            width: `${pct}%`,
             borderRadius: 999,
-            transitionProperty: 'width, background-color',
-            transitionDuration: '320ms',
-            transitionTimingFunction: 'cubic-bezier(0.2, 0, 0, 1)',
+            transitionProperty: 'background-color',
+            transitionDuration: '240ms',
+            transitionTimingFunction: 'ease-out',
           }}
         />
       </div>
