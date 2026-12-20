@@ -2,6 +2,20 @@
 
 All notable changes to **QuotaGlass** are documented in this file.
 
+## [0.4.0] - 2026-12-20
+
+### Added
+- **Zero-click local auto-discovery (`src-tauri/src/discovery.rs`)**: automatically scans read-only local configs & env vars on startup (and via the new **「扫描本机」** button): `~/.codex/auth.json`, `~/.claude/.credentials.json`, `~/.gemini/oauth_creds.json`, `~/.grok/auth.json`, GitHub Copilot (`hosts.json` / `apps.json` / `gh hosts.yml`), Browser Bridge caches, `agy.exe`, and 13 standard AI API env vars (`DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY`, `ZHIPU_API_KEY`, `MINIMAX_API_KEY`, etc.).
+- **1-click foolproof Google login & auto web pull**:
+  - Redesigned Google account drawer into two numbered cards: **① Antigravity 开发池** (**「一键浏览器登录」** via official `agy` CLI with auto-isolated profile dirs for 2nd/3rd+ Google accounts and background auto-sync watcher — zero Client ID/Secret required!) and **② Gemini 网页端额度** (**「打开 /u/{slot} 自动拉取」** + **「安装网页桥接扩展」**).
+  - Auto-registers Native Messaging Host silently on startup and promotes `nativeMessaging` to default `permissions` in `browser-bridge/manifest.json` so loading the unpacked extension once works forever with zero extra toolbar clicks.
+  - Clicking **「一键打开扩展页」** copies the exact extension directory path to the clipboard and opens Chrome/Edge directly to the extensions page.
+  - Added **「打开全部网页槽位」** on the Bridge tab to open every enabled Gemini `/u/N` and Grok page in one click.
+- **Minimum-click onboarding for all 19 AI providers**:
+  - **Smart Quick-Paste auto-detector** (`src/utils/keyDetect.ts`) inside `+ 添加账号`: paste `sk-or-v1-...`, `sk-ant-admin-...`, `sk-admin-...`, `ghp_`/`gho_`/`github_pat_`, or Cursor session cookies to auto-select and connect in one click.
+  - Added **「粘贴并连接」** (1-click clipboard read → sanitize → save → verify) and **「获取 Key ↗」** official console links inside every token/API account drawer.
+  - Clicking **「去配置 ›」** from the Expanded Island opens Settings directly expanded on that exact account.
+
 ## [0.3.0] - 2026-12-20
 
 ### Added

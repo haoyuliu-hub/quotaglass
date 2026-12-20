@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod discovery;
 pub mod models;
 pub mod notify;
 pub mod poller;
@@ -25,35 +26,18 @@ pub struct AppState {
     pub dock: DockManager,
     pub tray_click_through: Arc<Mutex<Option<CheckMenuItem<tauri::Wry>>>>,
     pub tray_fs_hide: Arc<Mutex<Option<CheckMenuItem<tauri::Wry>>>>,
+    pub pending_focus_account_id: Arc<Mutex<Option<String>>>,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let db = Database::open_default().expect("failed to initialize SQLite database");
 
-    // Zero-click first-run Codex credential import (read-only from ~/.codex/auth.json
-    // into Windows Credential Manager; never modifies the source file).
-    if let Ok(accounts) = db.list_accounts() {
-        if let Some(openai) = accounts.iter().find(|a| a.id == "openai-1" && a.enabled) {
-            if !secrets::has_openai_secret(&openai.id) {
-                if let Some(auth_path) = secrets::default_codex_auth_path() {
-                    if auth_path.exists() {
-                        if let Ok(secret) = secrets::read_codex_auth_file(&auth_path) {
-                            if secrets::save_openai_secret(&openai.id, &secret).is_ok() {
-                                let _ = db.update_account_metadata(
-                                    &openai.id,
-                                    secret.email.as_deref(),
-                                    secret.plan_hint.as_deref(),
-                                );
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     let settings = db.load_settings();
+    // Zero-click startup auto-discovery (read-only on local tool configs/env vars;
+    // writes strictly into Windows Credential Manager, never modifies source files).
+    let _ = discovery::scan_and_import_local_credentials(&db, settings.agy_path.as_deref());
+
     let initial_accounts = poller::load_cached_account_states(&db);
     let saved_pos = db.load_window_pos();
     let initial_edge = saved_pos.and_then(|p| p.2);
@@ -67,6 +51,7 @@ pub fn run() {
         dock: DockManager::new(initial_edge),
         tray_click_through: Arc::new(Mutex::new(None)),
         tray_fs_hide: Arc::new(Mutex::new(None)),
+        pending_focus_account_id: Arc::new(Mutex::new(None)),
     };
 
     tauri::Builder::default()
@@ -101,6 +86,12 @@ pub fn run() {
             commands::start_google_oauth_login,
             commands::register_browser_bridge,
             commands::open_bridge_folder,
+            commands::scan_local_accounts,
+            commands::launch_agy_login,
+            commands::open_external_url,
+            commands::open_browser_extensions_page,
+            commands::open_all_web_quota_pages,
+            commands::take_focus_account_id,
             commands::set_island_expanded,
             commands::snap_island_to_edge,
             commands::open_settings_window,
@@ -131,6 +122,11 @@ pub fn run() {
 
             // Settings window is created lazily on demand in `commands::show_settings_window`
             // so idle background mode does not pay for a second hidden WebView2 renderer.
+
+            // Silently stage extension files & auto-register Native Messaging Host (HKCU, no admin).
+            if !providers::gemini_web_bridge::is_bridge_registered() {
+                let _ = commands::stage_and_register_bridge(&handle);
+            }
 
             // Initial non-blocking background refresh & periodic poller.
             let poll_handle = handle.clone();

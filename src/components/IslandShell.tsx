@@ -162,7 +162,9 @@ export function IslandShell() {
           <ExpandedIsland
             dashboard={dashboard}
             onRefresh={() => void invoke('refresh_now')}
-            onOpenSettings={() => void invoke('open_settings_window')}
+            onOpenSettings={(focusAccountId?: string) =>
+              void invoke('open_settings_window', { focusAccountId: focusAccountId ?? null })
+            }
             onCollapse={doCollapse}
             onPointerDownDrag={handlePointerDownDrag}
           />

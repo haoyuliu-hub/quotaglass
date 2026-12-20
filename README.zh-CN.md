@@ -28,9 +28,9 @@
 | :---: |
 | ![Settings Studio](docs/screenshots/settings-accounts.png) |
 
-| 分类协议选择器（搜索 + 4 大分类 + 液态玻璃动效） |
-| :---: |
-| ![Provider Picker](docs/screenshots/settings-providers.png) |
+| 分类协议选择器（搜索 + 智能粘贴 + 扫描本机） | Google 一键登录（免填 Client ID + 自动拉取网页） |
+| :---: | :---: |
+| ![Provider Picker](docs/screenshots/settings-providers.png) | ![Google Login](docs/screenshots/settings-google-login.png) |
 
 ---
 
@@ -39,6 +39,7 @@
 市面上的大多数额度工具要么写死 2～3 个平台，要么仍沿用 2025 年的旧额度拆分方式。**QuotaGlass** 严格对齐 **2026 年末真实订阅架构**，并可从 **1 个账号无缝扩展到 10 个、20 个甚至更多**：
 
 - **不设账号数量上限** — 每个平台均可添加任意数量账号；收缩胶囊自动按最低剩余额度排序并展示 `+N` 溢出角标，展开面板提供平台筛选、搜索框（5+ 账号自动显现）与紧凑 / 详情视图切换。
+- **开箱即用 · 傻瓜式自动连接（v0.4.0）** — 启动即只读扫描本机凭证（Codex、Claude、Gemini OAuth、Grok、GitHub Copilot、13 个标准环境变量与 `agy.exe`）；Google 账号提供「**一键浏览器登录 Antigravity**」（免填 Client ID，多账号自动隔离）与「**一键打开 /u/N 自动拉取**」；所有 API 平台支持「**智能粘贴自动识别**」与「**剪贴板一键连接**」。
 - **内置 19 类 AI 协议 + 通用网关** — 涵盖订阅与编码（OpenAI、Google Gemini / Antigravity、Claude、Cursor、Grok、GitHub Copilot）、国产平台（智谱 GLM / Z.ai、MiniMax、DeepSeek、Moonshot / Kimi & Kimi Code、硅基流动）、海外账单（OpenAI / Anthropic / Mistral / Perplexity / Together Org APIs）以及 **OpenRouter / One-API & New-API 网关 / 自定义 HTTPS JSON**。
 - **Glisse 液态玻璃光学与微动效** — 基于 [`0kzh/glisse`](https://github.com/0kzh/glisse)（MIT）与 `motion/react`，配备 `layoutId` 液态玻璃滑动透镜标签、`ResizeObserver` 实测高度平滑展开抽屉（`bounce: 0`）、边缘羽化滚动遮罩、`0.96` 统一按压回弹及完整的 `prefers-reduced-motion` 无障碍支持。
 - **真实可信，零伪造数据** — 每项服务明确标注来源（`官方接口`、`agy CLI`、`浏览器桥接`、`缓存`、`未授权` 或 `暂不可获取`）；余额型接口只显示真实货币金额（如 `¥42.50`、`$17.50`），绝不编造百分比。
@@ -119,7 +120,7 @@ flowchart LR
 ## 快速开始
 
 ### 安装使用（Windows 10 / 11 x64）
-前往 [Releases](https://github.com/haoyuliu-hub/quotaglass/releases) 下载 `QuotaGlass_0.3.0_x64-setup.exe`（NSIS，推荐）或 `QuotaGlass_0.3.0_x64_en-US.msi`。
+前往 [Releases](https://github.com/haoyuliu-hub/quotaglass/releases) 下载 `QuotaGlass_0.4.0_x64-setup.exe`（NSIS，推荐）或 `QuotaGlass_0.4.0_x64_en-US.msi`。
 
 首次启动会自动**只读导入**本机 `~/.codex/auth.json`（如存在）到 Windows 凭据管理器，不会修改原文件；其余所有平台与多账号均可在 **设置 → 账号管理** 中自由添加。
 

@@ -1,9 +1,11 @@
-# 安装与账号配置指南（QuotaGlass v0.3.0）
+# 安装与账号配置指南（QuotaGlass v0.4.0）
 
 ## 1. 安装
 
-- **推荐（NSIS 安装器）**：运行 `QuotaGlass_0.3.0_x64-setup.exe`（默认安装至当前用户，无需管理员权限）。
-- **MSI 安装器**：运行 `QuotaGlass_0.3.0_x64_en-US.msi`（已内置 `WebView2Loader.dll`、`ai-quota-island-bridge-host.exe` 与 `browser-bridge/`）。
+- **推荐（NSIS 安装器）**：运行 `QuotaGlass_0.4.0_x64-setup.exe`（默认安装至当前用户，无需管理员权限）。
+- **MSI 安装器**：运行 `QuotaGlass_0.4.0_x64_en-US.msi`（已内置 `WebView2Loader.dll`、`ai-quota-island-bridge-host.exe` 与 `browser-bridge/`）。
+
+> **v0.4.0 自动发现**：首次启动会自动只读扫描本机 Codex、Claude Code、Gemini OAuth、Grok、GitHub Copilot、`gh` 以及 13 个常见 AI 环境变量，并自动注册 Browser Bridge 本地通信主机。你也可以随时在设置页点击 **「扫描本机」**。
 - **系统要求**：Windows 10 / 11 x64（Windows 11 预装 WebView2 Runtime）。
 
 启动后，屏幕顶部会出现采用 `0kzh/glisse` 液态玻璃材质的悬浮胶囊，系统托盘同步显示当前最低额度状态环。所有账号均不设数量上限，可自由添加 1 个、4 个、10 个或更多账号。

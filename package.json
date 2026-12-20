@@ -1,7 +1,7 @@
 {
   "name": "quotaglass",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Windows 11 Liquid Glass Dynamic Island monitor for 19+ AI protocols, coding plans, OpenAI-compatible gateways & custom JSON APIs",
   "type": "module",
   "scripts": {

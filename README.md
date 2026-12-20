@@ -28,9 +28,9 @@ Built with **Tauri 2**, **Rust**, **React 19**, **Motion**, and **[Glisse](https
 | :---: |
 | ![Settings Studio](docs/screenshots/settings-accounts.png) |
 
-| Categorized Protocol Picker (4 Categories + Search + Liquid Glass Motion) |
-| :---: |
-| ![Provider Picker](docs/screenshots/settings-providers.png) |
+| Categorized Protocol Picker (Search + Smart Paste + Auto-Scan) | 1-Click Google Onboarding (No Client ID Required) |
+| :---: | :---: |
+| ![Provider Picker](docs/screenshots/settings-providers.png) | ![Google Login](docs/screenshots/settings-google-login.png) |
 
 ---
 
@@ -39,6 +39,7 @@ Built with **Tauri 2**, **Rust**, **React 19**, **Motion**, and **[Glisse](https
 Most quota trackers hard-code a fixed list of 2–3 tools or show outdated 2025 quota splits. **QuotaGlass** reflects the **actual late-2026 subscription architecture** and scales effortlessly from **1 account to 10, 20, or more**:
 
 - **No account count limits** — add unlimited accounts per provider; the collapsed capsule prioritizes your most urgent readings with a `+N` overflow badge, while the expanded island offers provider filter tabs, instant search (`5+` accounts), and a compact density switch.
+- **Zero-friction auto-discovery & 1-click Google login (v0.4.0)** — silently scans local configs & env vars on startup (`~/.codex/auth.json`, `~/.claude/.credentials.json`, `~/.gemini/oauth_creds.json`, Copilot/gh, `agy.exe`, and 13 AI env vars); Google accounts feature a 1-click **Antigravity browser login** (no Client ID required, auto-isolated profiles for #2/#3+) and auto-registered Browser Bridge (`nativeMessaging` pre-granted); all token providers include **Smart Paste auto-detect**, **Paste & Connect**, and official **Get Key** links.
 - **19 first-class AI protocols + universal gateways** — Subscriptions & Coding (OpenAI, Google Gemini / Antigravity, Claude, Cursor, Grok, GitHub Copilot), Domestic APIs & Coding Plans (Zhipu GLM / Z.ai, MiniMax, DeepSeek, Moonshot / Kimi & Kimi Code, SiliconFlow), Enterprise Spend APIs (OpenAI / Anthropic / Mistral / Perplexity / Together), plus **OpenRouter, One-API / New-API relays, and Custom HTTPS JSON**.
 - **Liquid Glass optics & choreography** — powered by [`0kzh/glisse`](https://github.com/0kzh/glisse) and `motion/react`: sliding `layoutId` frosted glass lens tabs, `ResizeObserver`-measured `LiquidDisclosure` drawers (`bounce: 0`), feathered optical scroll masks, rotating chevrons, unified `0.96` tactile press scale, and full `prefers-reduced-motion` support.
 - **Honest data only** — every service displays its exact provenance (`Official API`, `agy CLI`, `Browser Bridge`, `Cached`, `Auth Required`, or `Unavailable`). API-balance accounts show exact currency balances (`¥42.50`, `$17.50`) rather than invented percentages.
@@ -119,7 +120,7 @@ Real measurements collected over a 60-second idle window (**v0.1.0 baseline**, c
 ## Quick Start
 
 ### Install (Windows 10 / 11 x64)
-Download `QuotaGlass_0.3.0_x64-setup.exe` (NSIS, per-user, no admin required) or `QuotaGlass_0.3.0_x64_en-US.msi` from [Releases](https://github.com/haoyuliu-hub/quotaglass/releases).
+Download `QuotaGlass_0.4.0_x64-setup.exe` (NSIS, per-user, no admin required) or `QuotaGlass_0.4.0_x64_en-US.msi` from [Releases](https://github.com/haoyuliu-hub/quotaglass/releases).
 
 On first launch, QuotaGlass **read-only imports** your local `~/.codex/auth.json` (if present) straight into Windows Credential Manager without modifying the source file. Add any additional OpenAI, Google, Claude, Grok, Copilot, DeepSeek, OpenRouter, Moonshot, or Custom accounts inside **Settings → 账号管理**.
 

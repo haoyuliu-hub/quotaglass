@@ -44,8 +44,6 @@ function connectHost() {
 }
 
 async function forwardQuota(message) {
-  const allowed = await chrome.permissions.contains({ permissions: ['nativeMessaging'] });
-  if (!allowed) return;
   const port = connectHost();
   if (!port) return;
   const { type: _ignored, ...payload } = message;
@@ -74,9 +72,15 @@ chrome.runtime.onMessage.addListener((message, sender) => {
 });
 
 chrome.action.onClicked.addListener(() => {
-  chrome.permissions.request({ permissions: ['nativeMessaging'] }, (granted) => {
-    if (granted) void refreshOpenTabs();
-  });
+  void refreshOpenTabs();
+});
+
+chrome.runtime.onInstalled.addListener(() => {
+  void refreshOpenTabs();
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  void refreshOpenTabs();
 });
 
 chrome.alarms.create(REFRESH_ALARM, { periodInMinutes: REFRESH_INTERVAL_MINUTES });

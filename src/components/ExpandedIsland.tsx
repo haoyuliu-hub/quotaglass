@@ -42,7 +42,7 @@ import { QuotaRing } from './QuotaRing';
 interface ExpandedIslandProps {
   dashboard: DashboardState;
   onRefresh: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (focusAccountId?: string) => void;
   onCollapse: () => void;
   onPointerDownDrag: (e: React.PointerEvent) => void;
 }
@@ -430,7 +430,7 @@ function CompactAccountRow({
   onOpenSettings,
 }: {
   account: AccountState;
-  onOpenSettings: () => void;
+  onOpenSettings: (focusAccountId?: string) => void;
 }) {
   const meta = PROVIDER_META[account.config.kind];
   const metric = accountMetricLabel(account);
@@ -475,7 +475,7 @@ function CompactAccountRow({
             {account.balance_display}
           </span>
         ) : (
-          <button type="button" className="qg-link-btn" onClick={onOpenSettings}>
+          <button type="button" className="qg-link-btn" onClick={() => onOpenSettings(account.config.id)}>
             去配置 ›
           </button>
         )}
@@ -598,7 +598,7 @@ function PendingAccountRow({
   account: AccountState;
   expanded: boolean;
   onToggle: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (focusAccountId?: string) => void;
 }) {
   const meta = PROVIDER_META[account.config.kind];
   const slotNote =
@@ -656,7 +656,7 @@ function PendingAccountRow({
           </span>
         </button>
 
-        <button type="button" className="qg-link-btn" onClick={onOpenSettings}>
+        <button type="button" className="qg-link-btn" onClick={() => onOpenSettings(account.config.id)}>
           去配置 ›
         </button>
       </div>

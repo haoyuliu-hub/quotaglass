@@ -1,9 +1,10 @@
+use crate::discovery::{self, DiscoveryReport};
 use crate::models::{
-    now_unix, AccountConfig, AccountKind, AppSettings, DashboardState, DockEdge, QuotaStatus,
+    now_unix, AccountConfig, AccountKind, AgyMode, AppSettings, DashboardState, DockEdge,
+    QuotaStatus,
 };
 use crate::poller;
-use crate::providers::gemini_web_bridge;
-use crate::providers::google_cloudcode;
+use crate::providers::{gemini_web_bridge, google_agy_cli, google_cloudcode};
 use crate::secrets::{self, GoogleOAuthClientConfig};
 use crate::window::dock::DockManager;
 use crate::window::win32;
@@ -25,18 +26,20 @@ pub fn build_dashboard_snapshot(app: &AppHandle) -> DashboardState {
         })
     });
 
+    let bridge_dir = gemini_web_bridge::bridge_data_dir();
+    let bridge_extension_dir = bridge_dir.join("extension");
     DashboardState {
         accounts,
-        settings,
+        settings: settings.clone(),
         is_refreshing,
         is_offline,
         last_global_refresh,
         docked_edge: state.dock.docked_edge(),
         bridge_registered: gemini_web_bridge::is_bridge_registered(),
-        bridge_dir: gemini_web_bridge::bridge_data_dir()
-            .to_string_lossy()
-            .into_owned(),
+        bridge_dir: bridge_dir.to_string_lossy().into_owned(),
+        bridge_extension_dir: bridge_extension_dir.to_string_lossy().into_owned(),
         google_oauth_client_configured: google_cloudcode::discover_google_oauth_client().is_some(),
+        agy_cli_detected: google_agy_cli::locate_agy_binary(settings.agy_path.as_deref()).is_some(),
     }
 }
 
@@ -387,8 +390,7 @@ pub async fn start_google_oauth_login(
     refresh_account(app, account_id).await
 }
 
-#[tauri::command]
-pub fn register_browser_bridge(app: AppHandle) -> Result<String, String> {
+pub fn stage_and_register_bridge(app: &AppHandle) -> Result<(PathBuf, PathBuf), String> {
     let exe_dir = std::env::current_exe()
         .map_err(|e| e.to_string())?
         .parent()
@@ -418,8 +420,228 @@ pub fn register_browser_bridge(app: AppHandle) -> Result<String, String> {
 
     let manifest =
         gemini_web_bridge::register_native_messaging_host(&host_exe).map_err(|e| e.to_string())?;
+    Ok((manifest, staged_ext))
+}
+
+#[tauri::command]
+pub fn register_browser_bridge(app: AppHandle) -> Result<String, String> {
+    let (manifest, _) = stage_and_register_bridge(&app)?;
     emit_dashboard(&app);
     Ok(manifest.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+pub async fn scan_local_accounts(app: AppHandle) -> Result<DiscoveryReport, String> {
+    let state = app.state::<AppState>();
+    let settings = state.settings.lock().unwrap().clone();
+    let mut report = discovery::scan_and_import_local_credentials(
+        &state.db,
+        settings.agy_path.as_deref(),
+    );
+    // Test live agy CLI once if present and google-1 has no OAuth credential yet.
+    if report.agy_cli_found {
+        let agy_quota =
+            google_agy_cli::fetch_via_agy_cli(settings.agy_path.as_deref(), None).await;
+        if agy_quota.status == QuotaStatus::Live {
+            report.newly_connected.push(discovery::DiscoveredItem {
+                account_id: "google-1".into(),
+                kind: AccountKind::Google,
+                label: "Gemini Pro #1".into(),
+                source: "官方 agy CLI（已登录）".into(),
+                status: "imported".into(),
+            });
+        } else if agy_quota.status == QuotaStatus::AuthRequired {
+            report.detected_hints.push(discovery::DiscoveredItem {
+                account_id: "google-1".into(),
+                kind: AccountKind::Google,
+                label: "Antigravity (agy CLI)".into(),
+                source: "已检测到 agy.exe，点击「一键浏览器登录 Antigravity」即可启用".into(),
+                status: "needs_login".into(),
+            });
+        }
+    }
+    trigger_refresh(&app).await;
+    Ok(report)
+}
+
+#[tauri::command]
+pub async fn launch_agy_login(app: AppHandle, account_id: String) -> Result<String, String> {
+    let state = app.state::<AppState>();
+    let settings = state.settings.lock().unwrap().clone();
+    let Some(bin) = google_agy_cli::locate_agy_binary(settings.agy_path.as_deref()) else {
+        return Err("未检测到本机 agy.exe，请在「外观 → 本地工具」指定路径或改用 Google OAuth JSON 导入".into());
+    };
+
+    let mut acc = state
+        .db
+        .list_accounts()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .find(|a| a.id == account_id)
+        .ok_or_else(|| "找不到该账号".to_string())?;
+
+    acc.agy_mode = AgyMode::LocalCli;
+    if acc.sort_order > 1 && acc.agy_profile_dir.as_deref().unwrap_or("").trim().is_empty() {
+        let dir = dirs::data_local_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("AIQuotaIsland")
+            .join("agy_profiles")
+            .join(&acc.id);
+        let _ = std::fs::create_dir_all(&dir);
+        acc.agy_profile_dir = Some(dir.to_string_lossy().into_owned());
+    }
+    state.db.upsert_account(&acc).map_err(|e| e.to_string())?;
+    let profile_dir = acc.agy_profile_dir.clone();
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // Launch interactive `agy` in a visible console window so the user completes official Google OAuth in their browser.
+        let mut cmd = std::process::Command::new("cmd");
+        if let Some(dir) = profile_dir.as_deref().filter(|s| !s.trim().is_empty()) {
+            let _ = std::fs::create_dir_all(dir);
+            cmd.env("USERPROFILE", dir).env("HOME", dir);
+        }
+        let bin_str = bin.to_string_lossy().into_owned();
+        cmd.args(["/C", "start", "QuotaGlass — Google Antigravity 登录", &bin_str]);
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW for wrapper cmd; `start` spawns visible console
+        cmd.spawn().map_err(|e| format!("无法启动 agy 登录窗口: {e}"))?;
+    }
+    #[cfg(not(windows))]
+    {
+        return Err("一键 agy 窗口登录目前仅支持 Windows".into());
+    }
+
+    // Background watcher polls every 5s up to 180s and auto-refreshes once sign-in finishes.
+    let app_c = app.clone();
+    let acc_id_c = account_id.clone();
+    let agy_path_c = settings.agy_path.clone();
+    tauri::async_runtime::spawn(async move {
+        for _ in 0..36 {
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            let sq = google_agy_cli::fetch_via_agy_cli(
+                agy_path_c.as_deref(),
+                profile_dir.as_deref(),
+            )
+            .await;
+            if sq.status == QuotaStatus::Live {
+                let _ = refresh_account(app_c.clone(), acc_id_c.clone()).await;
+                break;
+            }
+        }
+    });
+
+    emit_dashboard(&app);
+    Ok("已启动官方 agy 登录窗口，请在弹出的终端/浏览器中完成 Google 登录，成功后将自动同步额度".into())
+}
+
+#[tauri::command]
+pub fn open_external_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    let allowed = trimmed.starts_with("https://")
+        || trimmed.starts_with("http://127.0.0.1")
+        || trimmed.starts_with("http://localhost");
+    if !allowed {
+        return Err("仅允许打开 HTTPS 或本地回环地址".into());
+    }
+    webbrowser::open(trimmed).map_err(|e| format!("无法打开浏览器: {e}"))
+}
+
+#[tauri::command]
+pub fn open_browser_extensions_page(app: AppHandle) -> Result<String, String> {
+    let (_, staged_ext) = stage_and_register_bridge(&app)?;
+    let ext_str = staged_ext.to_string_lossy().into_owned();
+    let _ = std::fs::create_dir_all(&staged_ext);
+
+    #[cfg(windows)]
+    {
+        // Best-effort clipboard copy via Win32 clip.exe so users can Ctrl+V instantly.
+        use std::io::Write;
+        use std::os::windows::process::CommandExt;
+        if let Ok(mut child) = std::process::Command::new("cmd")
+            .args(["/C", "clip"])
+            .stdin(std::process::Stdio::piped())
+            .creation_flags(0x0800_0000)
+            .spawn()
+        {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(ext_str.as_bytes());
+            }
+            let _ = child.wait();
+        }
+
+        let chrome_paths = [
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        ];
+        let edge_paths = [
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        ];
+        let mut launched = false;
+        for p in chrome_paths {
+            if std::path::Path::new(p).exists() {
+                let _ = std::process::Command::new(p)
+                    .arg("chrome://extensions")
+                    .spawn();
+                launched = true;
+                break;
+            }
+        }
+        if !launched {
+            for p in edge_paths {
+                if std::path::Path::new(p).exists() {
+                    let _ = std::process::Command::new(p)
+                        .arg("edge://extensions")
+                        .spawn();
+                    launched = true;
+                    break;
+                }
+            }
+        }
+        if !launched {
+            let _ = std::process::Command::new("explorer")
+                .arg(&staged_ext)
+                .spawn();
+        }
+    }
+
+    emit_dashboard(&app);
+    Ok(ext_str)
+}
+
+#[tauri::command]
+pub fn open_all_web_quota_pages(app: AppHandle) -> Result<u32, String> {
+    let state = app.state::<AppState>();
+    let accounts = state.db.list_accounts().map_err(|e| e.to_string())?;
+    let mut opened = 0u32;
+    let mut grok_opened = false;
+    for acc in accounts.into_iter().filter(|a| a.enabled) {
+        match acc.kind {
+            AccountKind::Google => {
+                let slot = acc.google_browser_slot.unwrap_or(0);
+                let url = format!("https://gemini.google.com/u/{slot}");
+                if webbrowser::open(&url).is_ok() {
+                    opened += 1;
+                }
+            }
+            AccountKind::Grok if !grok_opened => {
+                if webbrowser::open("https://grok.com").is_ok() {
+                    grok_opened = true;
+                    opened += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(opened)
+}
+
+#[tauri::command]
+pub fn take_focus_account_id(app: AppHandle) -> Option<String> {
+    let state = app.state::<AppState>();
+    let mut guard = state.pending_focus_account_id.lock().unwrap();
+    guard.take()
 }
 
 fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
@@ -471,7 +693,14 @@ pub fn snap_island_to_edge(app: AppHandle) -> Option<DockEdge> {
 }
 
 #[tauri::command]
-pub fn open_settings_window(app: AppHandle) {
+pub fn open_settings_window(app: AppHandle, focus_account_id: Option<String>) {
+    if let Some(id) = focus_account_id.filter(|s| !s.trim().is_empty()) {
+        let state = app.state::<AppState>();
+        *state.pending_focus_account_id.lock().unwrap() = Some(id.clone());
+        if app.get_webview_window("settings").is_some() {
+            let _ = app.emit("focus-account", id);
+        }
+    }
     show_settings_window(&app);
 }
 

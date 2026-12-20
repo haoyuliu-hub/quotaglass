@@ -439,7 +439,11 @@ pub struct DashboardState {
     pub docked_edge: Option<DockEdge>,
     pub bridge_registered: bool,
     pub bridge_dir: String,
+    #[serde(default)]
+    pub bridge_extension_dir: String,
     pub google_oauth_client_configured: bool,
+    #[serde(default)]
+    pub agy_cli_detected: bool,
 }
 
 pub fn now_unix() -> i64 {

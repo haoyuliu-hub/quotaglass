@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Glass, SegmentedControl, Slider, Switch } from 'glisse';
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react';
 import { invoke } from '@tauri-apps/api/core';
@@ -6,11 +6,14 @@ import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
 import {
   Bell,
+  ClipboardPaste,
+  ExternalLink,
   FolderOpen,
   Globe,
   KeyRound,
   Plus,
   RefreshCw,
+  ScanSearch,
   Search,
   ShieldCheck,
   Sliders,
@@ -20,15 +23,16 @@ import {
 import {
   type AccountConfig,
   type AccountKind,
-  type AgyMode,
   type AppSettings,
   type DashboardState,
+  type DiscoveryReport,
   PROVIDER_CATEGORIES,
   PROVIDER_META,
   type ProviderCategory,
   type ThemeMode,
 } from '../types';
 import { accountMetricLabel, applyThemeWithSuppression } from '../utils/format';
+import { detectProviderFromToken } from '../utils/keyDetect';
 import { ProviderGlyph } from './BrandIcons';
 import {
   LIQUID_EASE,
@@ -103,12 +107,20 @@ export function SettingsWindow() {
   const [pickerQuery, setPickerQuery] = useState('');
   const [newKind, setNewKind] = useState<AccountKind>('cursor');
   const [newLabel, setNewLabel] = useState('');
+  const [smartPasteDraft, setSmartPasteDraft] = useState('');
+  const [isScanning, setIsScanning] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
   const reduceMotion = useReducedMotion();
+  const pollTimerRef = useRef<number | null>(null);
 
   const [tokenDrafts, setTokenDrafts] = useState<Record<string, string>>({});
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
+
+  const detectedFromPaste = useMemo(
+    () => detectProviderFromToken(smartPasteDraft),
+    [smartPasteDraft],
+  );
 
   const pickerKinds = useMemo(() => {
     const q = pickerQuery.trim().toLowerCase();
@@ -136,6 +148,12 @@ export function SettingsWindow() {
         snap.settings.enable_refraction,
       );
     });
+    void invoke<string | null>('take_focus_account_id').then((focusId) => {
+      if (focusId) {
+        setTab('accounts');
+        setExpandedIds((prev) => ({ ...prev, [focusId]: true }));
+      }
+    });
     const unlisten = listen<DashboardState>('dashboard-updated', (e) => {
       setDashboard(e.payload);
       applyThemeWithSuppression(
@@ -144,11 +162,163 @@ export function SettingsWindow() {
         e.payload.settings.enable_refraction,
       );
     });
+    const unlistenFocus = listen<string>('focus-account', (e) => {
+      if (e.payload) {
+        setTab('accounts');
+        setExpandedIds((prev) => ({ ...prev, [e.payload]: true }));
+      }
+    });
     return () => {
       document.body.classList.remove('settings-mode');
+      if (pollTimerRef.current != null) window.clearInterval(pollTimerRef.current);
       void unlisten.then((fn) => fn());
+      void unlistenFocus.then((fn) => fn());
     };
   }, []);
+
+  const startShortAutoPoll = () => {
+    if (pollTimerRef.current != null) window.clearInterval(pollTimerRef.current);
+    let ticks = 0;
+    pollTimerRef.current = window.setInterval(() => {
+      ticks += 1;
+      void invoke<DashboardState>('refresh_now').then(setDashboard);
+      if (ticks >= 12 && pollTimerRef.current != null) {
+        window.clearInterval(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
+    }, 5000);
+  };
+
+  const handleScanLocal = async () => {
+    setIsScanning(true);
+    try {
+      const report = await invoke<DiscoveryReport>('scan_local_accounts');
+      if (report.newly_connected.length > 0) {
+        const names = report.newly_connected.map((i) => i.label).join('、');
+        flash('ok', `已自动连接：${names}`);
+      } else if (report.detected_hints.length > 0) {
+        flash('ok', report.detected_hints[0].source);
+      } else {
+        flash('ok', '扫描完成，未发现新的本地凭证');
+      }
+    } catch (e) {
+      flash('err', String(e));
+    } finally {
+      setIsScanning(false);
+    }
+  };
+
+  const handleQuickAddFromPaste = async () => {
+    if (!dashboard || !detectedFromPaste) return;
+    const raw = sanitizeTokenInput(smartPasteDraft);
+    const kind = detectedFromPaste.kind;
+    const sameKindCount = dashboard.accounts.filter((a) => a.config.kind === kind).length;
+    const label = newLabel.trim() || `${detectedFromPaste.label}${sameKindCount > 0 ? ` #${sameKindCount + 1}` : ''}`;
+    const id = `${kind}-${Date.now()}`;
+    const cfg: AccountConfig = {
+      id,
+      kind,
+      label,
+      email: null,
+      plan_label: null,
+      enabled: true,
+      sort_order: dashboard.accounts.length,
+      google_browser_slot: kind === 'google' || kind === 'grok' ? sameKindCount : null,
+      agy_mode: 'auto',
+      agy_profile_dir: null,
+      enable_legacy_gemini_cli: false,
+      region: detectedFromPaste.region ?? null,
+      custom_endpoint: null,
+      custom_json_path: null,
+      custom_unit: null,
+    };
+    setBusyId(id);
+    try {
+      await invoke<DashboardState>('upsert_account', { account: cfg });
+      if (kind !== 'open_ai' && kind !== 'google' && kind !== 'claude') {
+        const updated = await invoke<DashboardState>('save_account_api_key', {
+          accountId: id,
+          kind,
+          token: raw,
+        });
+        setDashboard(updated);
+      }
+      setSmartPasteDraft('');
+      setNewLabel('');
+      setShowAddForm(false);
+      setExpandedIds((prev) => ({ ...prev, [id]: true }));
+      flash('ok', `已自动识别并添加 ${label}`);
+    } catch (e) {
+      flash('err', String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handlePasteAndConnect = async (accountId: string, kind: AccountKind) => {
+    try {
+      const clip = await navigator.clipboard.readText();
+      const token = sanitizeTokenInput(clip);
+      if (!token) {
+        flash('err', '剪贴板为空，请先复制 Key / Token');
+        return;
+      }
+      setBusyId(accountId);
+      const updated = await invoke<DashboardState>('save_account_api_key', {
+        accountId,
+        kind,
+        token,
+      });
+      setDashboard(updated);
+      setTokenDrafts((prev) => ({ ...prev, [accountId]: '' }));
+      flash('ok', '已从剪贴板粘贴并完成校验');
+    } catch (e) {
+      flash('err', `无法读取剪贴板或校验失败：${String(e)}`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleLaunchAgyLogin = async (accountId: string) => {
+    setBusyId(accountId);
+    try {
+      const msg = await invoke<string>('launch_agy_login', { accountId });
+      flash('ok', msg);
+      startShortAutoPoll();
+    } catch (e) {
+      flash('err', String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleOpenExternal = async (url: string, autoPoll = false) => {
+    try {
+      await invoke('open_external_url', { url });
+      if (autoPoll) startShortAutoPoll();
+    } catch (e) {
+      flash('err', String(e));
+    }
+  };
+
+  const handleOpenExtensionsPage = async () => {
+    try {
+      await invoke<string>('open_browser_extensions_page');
+      flash('ok', '已复制扩展路径并打开浏览器扩展页，开启开发者模式后点「加载已解压的扩展程序」并 Ctrl+V 粘贴');
+    } catch (e) {
+      flash('err', String(e));
+    }
+  };
+
+  const handleOpenAllWebPages = async () => {
+    try {
+      const count = await invoke<number>('open_all_web_quota_pages');
+      flash('ok', `已打开 ${count} 个网页额度标签页，同步中...`);
+      startShortAutoPoll();
+    } catch (e) {
+      flash('err', String(e));
+    }
+  };
 
   const flash = (kind: 'ok' | 'err', text: string) => {
     setNotice({ kind, text });
@@ -351,20 +521,12 @@ export function SettingsWindow() {
 
   const bridgeSteps = [
     {
-      title: '注册本地桥接主机',
-      detail: '点击上方「注册本地桥接」完成本机通信登记（仅写入当前用户注册表，免管理员）。',
+      title: '加载一次网页桥接扩展',
+      detail: '本机桥接主机已自动注册。点上方「一键打开扩展页」会自动复制目录路径，在浏览器开启开发者模式 → 加载已解压的扩展程序 → Ctrl+V 粘贴即可。',
     },
     {
-      title: '加载浏览器扩展',
-      detail: '在 chrome://extensions 或 edge://extensions 开启开发者模式，加载 browser-bridge 目录。',
-    },
-    {
-      title: '授予通信权限',
-      detail: '点击浏览器工具栏中的扩展图标一次以启用 nativeMessaging。',
-    },
-    {
-      title: '保持网页打开',
-      detail: '访问对应的 Gemini 或 Grok 网页槽位，数值额度将自动同步至悬浮岛。',
+      title: '打开 Gemini / Grok 网页',
+      detail: '点击「一键打开全部网页槽位」，额度数据会自动同步到悬浮岛，无需再点扩展图标授权。',
     },
   ];
 
@@ -471,16 +633,27 @@ export function SettingsWindow() {
                   <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0, letterSpacing: '-0.025em' }}>
                     账号
                   </h1>
-                  <Button
-                    variant="filled"
-                    size="sm"
-                    className="qg-primary-btn"
-                    icon={<Plus size={14} />}
-                    style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
-                    onClick={() => setShowAddForm((v) => !v)}
-                  >
-                    添加账号
-                  </Button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Button
+                      size="sm"
+                      icon={<ScanSearch size={13.5} className={isScanning ? 'spin-slow' : ''} />}
+                      disabled={isScanning}
+                      style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                      onClick={() => void handleScanLocal()}
+                    >
+                      {isScanning ? '扫描中' : '扫描本机'}
+                    </Button>
+                    <Button
+                      variant="filled"
+                      size="sm"
+                      className="qg-primary-btn"
+                      icon={<Plus size={14} />}
+                      style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                      onClick={() => setShowAddForm((v) => !v)}
+                    >
+                      添加账号
+                    </Button>
+                  </div>
                 </div>
 
                 <LiquidDisclosure open={showAddForm}>
@@ -488,6 +661,53 @@ export function SettingsWindow() {
                     className="qg-inset-group"
                     style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 18 }}
                   >
+                    {/* Smart quick-paste auto-detector */}
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 7,
+                        padding: '7px 10px',
+                        borderRadius: 10,
+                        background: 'var(--glass-surface)',
+                        border: detectedFromPaste ? '1px solid var(--accent-focus)' : '1px solid var(--glass-border-subtle)',
+                      }}
+                    >
+                      <ClipboardPaste size={13.5} style={{ color: 'var(--accent-focus)', flexShrink: 0 }} />
+                      <input
+                        style={{
+                          flex: 1,
+                          border: 'none',
+                          background: 'transparent',
+                          color: 'var(--text-primary)',
+                          fontSize: 12,
+                          outline: 'none',
+                          minWidth: 0,
+                        }}
+                        placeholder="智能粘贴：粘贴任意 Key / Cursor Cookie 自动识别平台..."
+                        value={smartPasteDraft}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setSmartPasteDraft(val);
+                          const hit = detectProviderFromToken(val);
+                          if (hit) {
+                            setNewKind(hit.kind);
+                            setNewCategory(PROVIDER_META[hit.kind].category);
+                          }
+                        }}
+                      />
+                      {detectedFromPaste && (
+                        <Button
+                          variant="filled"
+                          size="sm"
+                          className="qg-primary-btn"
+                          style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                          onClick={() => void handleQuickAddFromPaste()}
+                        >
+                          一键连接 {PROVIDER_META[detectedFromPaste.kind].short}
+                        </Button>
+                      )}
+                    </div>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
                       <SegmentedControl
                         aria-label="协议分类"
@@ -721,45 +941,74 @@ export function SettingsWindow() {
                             )}
 
                             {kind === 'google' && (
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
-                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                                  <Button
-                                    size="sm"
-                                    icon={<KeyRound size={13} />}
-                                    onClick={() => void handleGoogleLogin(acc.config.id)}
-                                  >
-                                    Google 浏览器授权
-                                  </Button>
-                                  <Button
-                                    size="sm"
-                                    onClick={() => void handleImportFile(acc.config.id, 'import_google_oauth_json', true)}
-                                  >
-                                    导入 oauth_creds.json
-                                  </Button>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                                {/* Card 1: Antigravity (IDE & agy CLI) */}
+                                <div
+                                  style={{
+                                    padding: '11px 13px',
+                                    borderRadius: 10,
+                                    border: '0.5px solid var(--glass-border-subtle)',
+                                    background: 'var(--inset-group-bg)',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: 8,
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                                    <span style={{ fontSize: 12.5, fontWeight: 620 }}>① Antigravity 开发池</span>
+                                    <span style={{ fontSize: 11, color: dashboard.agy_cli_detected ? 'var(--quota-ok)' : 'var(--text-tertiary)' }}>
+                                      {dashboard.agy_cli_detected ? '已检测到 agy' : '需安装 agy 或导入 JSON'}
+                                    </span>
+                                  </div>
+                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                                    <Button
+                                      variant="filled"
+                                      size="sm"
+                                      className="qg-primary-btn"
+                                      icon={<KeyRound size={13} />}
+                                      onClick={() => void handleLaunchAgyLogin(acc.config.id)}
+                                    >
+                                      一键浏览器登录
+                                    </Button>
+                                    {dashboard.google_oauth_client_configured && (
+                                      <Button
+                                        size="sm"
+                                        onClick={() => void handleGoogleLogin(acc.config.id)}
+                                      >
+                                        OAuth 授权
+                                      </Button>
+                                    )}
+                                    <Button
+                                      size="sm"
+                                      onClick={() => void handleImportFile(acc.config.id, 'import_google_oauth_json', true)}
+                                    >
+                                      导入 oauth_creds.json
+                                    </Button>
+                                  </div>
+                                  <div style={{ fontSize: 11, color: 'var(--text-tertiary)', lineHeight: 1.45 }}>
+                                    {acc.config.sort_order > 1
+                                      ? '点击后将为该账号创建独立登录环境，在弹出的窗口完成 Google 登录即自动同步。'
+                                      : '免填 Client ID，直接调用官方 agy 在浏览器完成 Google 登录，成功后自动同步。'}
+                                  </div>
                                 </div>
 
-                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                                  <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                                    Antigravity 来源
+                                {/* Card 2: Independent Gemini Web (/u/slot) */}
+                                <div
+                                  style={{
+                                    padding: '11px 13px',
+                                    borderRadius: 10,
+                                    border: '0.5px solid var(--glass-border-subtle)',
+                                    background: 'var(--inset-group-bg)',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: 8,
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                                    <span style={{ fontSize: 12.5, fontWeight: 620 }}>② Gemini 网页端额度</span>
                                     <select
                                       className="qg-select"
-                                      value={acc.config.agy_mode}
-                                      onChange={(e) =>
-                                        void handleUpsertAccount({
-                                          ...acc.config,
-                                          agy_mode: e.target.value as AgyMode,
-                                        })
-                                      }
-                                    >
-                                      <option value="auto">自动（OAuth / 回退 agy）</option>
-                                      <option value="o_auth_cloud_code">仅 Cloud Code OAuth</option>
-                                      <option value="local_cli">仅本地 agy CLI</option>
-                                    </select>
-                                  </label>
-                                  <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                                    网页端槽位
-                                    <select
-                                      className="qg-select"
+                                      style={{ padding: '2px 7px', fontSize: 11.5 }}
                                       value={acc.config.google_browser_slot ?? 0}
                                       onChange={(e) =>
                                         void handleUpsertAccount({
@@ -770,11 +1019,32 @@ export function SettingsWindow() {
                                     >
                                       {Array.from({ length: 10 }, (_, n) => (
                                         <option key={n} value={n}>
-                                          /u/{n}
+                                          槽位 /u/{n}
                                         </option>
                                       ))}
                                     </select>
-                                  </label>
+                                  </div>
+                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                                    <Button
+                                      size="sm"
+                                      icon={<ExternalLink size={12.5} />}
+                                      onClick={() =>
+                                        void handleOpenExternal(
+                                          `https://gemini.google.com/u/${acc.config.google_browser_slot ?? 0}`,
+                                          true,
+                                        )
+                                      }
+                                    >
+                                      打开 /u/{acc.config.google_browser_slot ?? 0} 自动拉取
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      icon={<Globe size={12.5} />}
+                                      onClick={() => void handleOpenExtensionsPage()}
+                                    >
+                                      安装网页桥接扩展
+                                    </Button>
+                                  </div>
                                 </div>
 
                                 <SettingToggle
@@ -962,11 +1232,11 @@ export function SettingsWindow() {
                                   </div>
                                 )}
 
-                                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                                   <input
                                     type="password"
                                     className="qg-input"
-                                    style={{ flex: 1, minWidth: 200 }}
+                                    style={{ flex: 1, minWidth: 180 }}
                                     placeholder={
                                       kind === 'cursor' && acc.config.region !== 'team'
                                         ? '粘贴 WorkosCursorSessionToken Cookie 值'
@@ -983,9 +1253,28 @@ export function SettingsWindow() {
                                       if (e.key === 'Enter') void handleSaveToken(acc.config.id, kind);
                                     }}
                                   />
-                                  <Button size="sm" onClick={() => void handleSaveToken(acc.config.id, kind)}>
-                                    保存并校验
+                                  <Button
+                                    variant="filled"
+                                    size="sm"
+                                    className="qg-primary-btn"
+                                    icon={<ClipboardPaste size={12.5} />}
+                                    onClick={() => void handlePasteAndConnect(acc.config.id, kind)}
+                                  >
+                                    粘贴并连接
                                   </Button>
+                                  <Button size="sm" onClick={() => void handleSaveToken(acc.config.id, kind)}>
+                                    保存
+                                  </Button>
+                                  {meta.keyUrl && (
+                                    <button
+                                      type="button"
+                                      className="qg-link-btn"
+                                      style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                                      onClick={() => void handleOpenExternal(meta.keyUrl!, false)}
+                                    >
+                                      获取 Key <ExternalLink size={11} />
+                                    </button>
+                                  )}
                                   {kind === 'grok' && (
                                     <Button
                                       size="sm"
@@ -1319,7 +1608,7 @@ export function SettingsWindow() {
                       color: dashboard.bridge_registered ? 'var(--quota-ok)' : 'var(--text-tertiary)',
                     }}
                   >
-                    {dashboard.bridge_registered ? '已注册' : '未注册'}
+                    {dashboard.bridge_registered ? '已自动注册' : '待注册'}
                   </span>
                 </div>
 
@@ -1328,12 +1617,20 @@ export function SettingsWindow() {
                     仅用于读取 Gemini App 与 Grok 网页端数字额度，Cookie 与 Token 不离开浏览器。扩展 ID：<code>bedomcgdflemoikefopdhhggdkjcebbj</code>。
                   </p>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <Button variant="filled" size="sm" className="qg-primary-btn" onClick={() => void handleRegisterBridge()}>
-                      注册本地桥接
+                    <Button variant="filled" size="sm" className="qg-primary-btn" icon={<Globe size={13} />} onClick={() => void handleOpenExtensionsPage()}>
+                      一键打开扩展页（自动复制路径）
+                    </Button>
+                    <Button size="sm" icon={<ExternalLink size={13} />} onClick={() => void handleOpenAllWebPages()}>
+                      打开全部网页槽位
                     </Button>
                     <Button size="sm" icon={<FolderOpen size={13} />} onClick={() => void invoke('open_bridge_folder')}>
                       打开扩展目录
                     </Button>
+                    {!dashboard.bridge_registered && (
+                      <Button size="sm" onClick={() => void handleRegisterBridge()}>
+                        重新注册主机
+                      </Button>
+                    )}
                   </div>
                 </div>
 
@@ -1364,7 +1661,7 @@ export function SettingsWindow() {
                   关于
                 </h1>
                 <div className="qg-inset-group" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div style={{ fontSize: 15, fontWeight: 680 }}>QuotaGlass v0.3.0</div>
+                  <div style={{ fontSize: 15, fontWeight: 680 }}>QuotaGlass v0.4.0</div>
                   <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.6 }}>
                     Windows 11 液态玻璃多 AI 额度监控悬浮组件，支持 19 类主流 AI 协议与通用中转 / 自定义 JSON 接口，基于 Tauri 2、Rust、React 19、Motion 与 Glisse 构建，MIT 开源许可。所有凭证仅存储于 Windows 凭据管理器。
                   </p>
