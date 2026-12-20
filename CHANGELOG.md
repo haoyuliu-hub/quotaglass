@@ -2,6 +2,26 @@
 
 All notable changes to **QuotaGlass** are documented in this file.
 
+## [0.6.0] - 2026-12-20
+
+### Added
+- **Expanded from 19 to 24 first-class AI protocols (late-2026 coverage)**:
+  - **Meta Muse Code** (`muse usage --json` CLI + `POST https://api.meta.ai/muse-code/key` with `dca:` device-code token or `~/.config/muse/auth.json`).
+  - **Cue / Manus** (`POST https://api.manus.im/user.v1.UserService/GetAvailableCredits` via `session_id` Cookie, showing total/monthly/periodic credits + daily refresh progress).
+  - **Poe** (`GET https://api.poe.com/usage/current_balance` with `POE_API_KEY`).
+  - **xAI API Console** (`GET https://management-api.x.ai/v1/billing/teams/{team_id}/prepaid/balance`, handling xAI's inverted negative-cent ledger, separated from consumer SuperGrok / Grok Build).
+  - **ElevenLabs** (`GET https://api.elevenlabs.io/v1/user/subscription` via `xi-api-key`, exact character remaining `%` + reset countdown).
+- **Grok Build / Grok Bot CLI upgrade**: added `grok usage --json` CLI fallback alongside `cli-chat-proxy.grok.com` and Browser Bridge, clarifying the unified SuperGrok / Grok Build / Grok Bot weekly pool.
+- **1-click Google Cloud `client_secret_*.json` import**: parses downloaded Desktop/Web OAuth JSON directly into Windows Credential Manager inside any Google account drawer (plus direct link to Google Cloud Credentials), enabling **unlimited concurrent multi-account Google Cloud Code OAuth** for Antigravity.
+- **Email-matched Antigravity ownership & cache preservation**: detects the active `agy` email (`app_storage.json`), attributes live readings only to the matching Google account, and preserves previously synced `antigravity` snapshots as `Cached` when switching accounts inside Antigravity.
+- **Live Browser Bridge heartbeat (`bridge_alive.json`)**: `background.js` sends `provider: "ping"` on install/startup/boot/refresh, `bridge_host.rs` writes the heartbeat atomically, and Settings displays a real-time green **`扩展已连通 ✓`** pill (auto-polling every 2.5s while the 3-step guide is open). Also passes `window.WIZ_global_data?.oPEP7c` email from `gemini-interceptor.js` for instant per-slot email display.
+- **Inviting empty states** in Collapsed Pill, Expanded Island, and Settings when zero accounts exist on fresh install.
+
+### Changed
+- **Zero hardcoded default accounts on fresh install**: removed the seeded `ChatGPT + Gemini 1/2/3` accounts from `AccountConfig::default_accounts()`; startup auto-discovery adds only tools actually detected on the user's machine (existing SQLite accounts are preserved).
+- **Natural naming rule**: the **1st account** of any AI provider has **NO number** (`ChatGPT`, `Gemini`, `Claude`, `Muse`), and **2nd+** accounts append Arabic numerals (`Gemini 2`, `Gemini 3`, `Gemini 10`), filling gaps cleanly. Existing `ChatGPT 1` → `ChatGPT` and `Gemini 1` → `Gemini` migrate automatically.
+- **Fixed Browser Bridge launch flow**: stopped passing `chrome://extensions` to `chrome.exe` (which Chrome drops when already running). Clicking **「安装网页桥接扩展」** now re-stages verified extension files (checking both `resource_dir` and `exe_dir`), opens **Windows Explorer directly highlighting the `extension` folder**, copies the path, and shows a persistent inline **3-step drag-and-drop guide** with a 1-click **「复制 chrome://extensions」** button.
+
 ## [0.5.0] - 2026-12-20
 
 ### Fixed

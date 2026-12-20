@@ -87,7 +87,6 @@ impl Database {
         let db = Self {
             conn: Arc::new(Mutex::new(conn)),
         };
-        db.seed_default_accounts_if_empty()?;
         Ok(db)
     }
 
@@ -126,11 +125,11 @@ impl Database {
             }
         }
 
-        // v0.5 cleanup: uniform Arabic-numeral natural naming + clear non-isolated v0.4 agy_profiles cache.
+        // v0.5/v0.6 cleanup: uniform natural naming (no number on 1st account) + clear non-isolated v0.4 agy_profiles cache.
         conn.execute_batch(
             "
-            UPDATE accounts SET label = 'ChatGPT 1' WHERE id = 'openai-1' AND label = 'ChatGPT Plus';
-            UPDATE accounts SET label = 'Gemini 1' WHERE id = 'google-1' AND label IN ('Gemini Pro #1', 'Google 主账号');
+            UPDATE accounts SET label = 'ChatGPT' WHERE id = 'openai-1' AND label IN ('ChatGPT Plus', 'ChatGPT 1');
+            UPDATE accounts SET label = 'Gemini' WHERE id = 'google-1' AND label IN ('Gemini Pro #1', 'Google 主账号', 'Gemini 1');
             UPDATE accounts SET label = 'Gemini 2' WHERE id = 'google-2' AND label IN ('Gemini Pro #2', 'Google 备用账号');
             UPDATE accounts SET label = 'Gemini 3' WHERE id = 'google-3' AND label IN ('Gemini Pro #3', 'Google 工作账号');
 
@@ -156,19 +155,6 @@ impl Database {
 
     pub fn open_default() -> Result<Self> {
         Self::open(&default_db_path())
-    }
-
-    fn seed_default_accounts_if_empty(&self) -> Result<()> {
-        let count: i64 = {
-            let conn = self.conn.lock().unwrap();
-            conn.query_row("SELECT COUNT(*) FROM accounts", [], |row| row.get(0))?
-        };
-        if count == 0 {
-            for acc in AccountConfig::default_accounts() {
-                self.upsert_account(&acc)?;
-            }
-        }
-        Ok(())
     }
 
     pub fn list_accounts(&self) -> Result<Vec<AccountConfig>> {
@@ -475,8 +461,15 @@ mod tests {
 
         let accounts = db.list_accounts().unwrap();
         assert_eq!(accounts.len(), 10);
+        assert_eq!(accounts[0].label, "ChatGPT");
         assert!(accounts[1].enable_legacy_gemini_cli);
         assert_eq!(accounts[8].custom_unit.as_deref(), Some("USD"));
+
+        let fresh_path = std::env::temp_dir().join(format!("qg_fresh_{}.db", uuid::Uuid::new_v4()));
+        let fresh_db = Database::open(&fresh_path).unwrap();
+        assert!(fresh_db.list_accounts().unwrap().is_empty());
+        drop(fresh_db);
+        let _ = std::fs::remove_file(&fresh_path);
 
         let sq = ServiceQuota {
             service_id: "openai_shared".into(),

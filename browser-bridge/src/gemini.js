@@ -15,6 +15,7 @@
   const fetchTimeKey = `aiQuotaIslandGeminiFetchTime${accountSuffix}`;
 
   let atToken = '';
+  let wizEmail = undefined;
   let lastTokenRefreshRequest = 0;
   let pollStarted = false;
   let failedToken = null;
@@ -33,7 +34,7 @@
   }
 
   function pushQuota(data, observedAtMs) {
-    const email = detectDisplayEmail();
+    const email = wizEmail || detectDisplayEmail();
     chrome.runtime.sendMessage(
       {
         type: QUOTA_MESSAGE,
@@ -102,6 +103,9 @@
   window.addEventListener('message', (event) => {
     if (event.source !== window || event.data?.type !== TOKEN_MESSAGE || !event.data.token) return;
     atToken = event.data.token;
+    if (typeof event.data.email === 'string' && event.data.email.includes('@')) {
+      wizEmail = event.data.email.trim();
+    }
     if (!pollStarted) {
       pollStarted = true;
       void fetchAndPush();

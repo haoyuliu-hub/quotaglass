@@ -24,11 +24,11 @@
 | :---: | :---: | :---: |
 | ![Collapsed Pill](docs/screenshots/collapsed-dark.png) | ![Expanded Dark](docs/screenshots/expanded-dark.png) | ![Expanded Light](docs/screenshots/expanded-light.png) |
 
-| Apple HIG Inset Grouped 设置与分类协议选择器（19 类 AI 协议） |
+| Apple HIG Inset Grouped 设置界面（24 类 AI 协议） |
 | :---: |
 | ![Settings Studio](docs/screenshots/settings-accounts.png) |
 
-| 分类协议选择器（搜索 + 智能粘贴 + 扫描本机） | Google 一键登录（免填 Client ID + 自动拉取网页） |
+| 分类协议选择器（24 类协议 + 智能粘贴 + 扫描本机） | 多账号 Google OAuth 导入与浏览器桥接 3 步引导 |
 | :---: | :---: |
 | ![Provider Picker](docs/screenshots/settings-providers.png) | ![Google Login](docs/screenshots/settings-google-login.png) |
 
@@ -39,8 +39,9 @@
 市面上的大多数额度工具要么写死 2～3 个平台，要么仍沿用 2025 年的旧额度拆分方式。**QuotaGlass** 严格对齐 **2026 年末真实订阅架构**，并可从 **1 个账号无缝扩展到 10 个、20 个甚至更多**：
 
 - **不设账号数量上限** — 每个平台均可添加任意数量账号；收缩胶囊自动按最低剩余额度排序并展示 `+N` 溢出角标，展开面板提供平台筛选、搜索框（5+ 账号自动显现）与紧凑 / 详情视图切换。
-- **开箱即用 · 傻瓜式自动连接（v0.4.0）** — 启动即只读扫描本机凭证（Codex、Claude、Gemini OAuth、Grok、GitHub Copilot、13 个标准环境变量与 `agy.exe`）；Google 账号提供「**一键浏览器登录 Antigravity**」（免填 Client ID，多账号自动隔离）与「**一键打开 /u/N 自动拉取**」；所有 API 平台支持「**智能粘贴自动识别**」与「**剪贴板一键连接**」。
-- **内置 19 类 AI 协议 + 通用网关** — 涵盖订阅与编码（OpenAI、Google Gemini / Antigravity、Claude、Cursor、Grok、GitHub Copilot）、国产平台（智谱 GLM / Z.ai、MiniMax、DeepSeek、Moonshot / Kimi & Kimi Code、硅基流动）、海外账单（OpenAI / Anthropic / Mistral / Perplexity / Together Org APIs）以及 **OpenRouter / One-API & New-API 网关 / 自定义 HTTPS JSON**。
+- **零预置默认账号与自然命名（v0.6.0）** — 首次安装绝不塞入演示账号，仅自动发现本机真实登录的工具；每个 AI 的首个账号不带数字（`ChatGPT`、`Gemini`、`Claude`、`Muse`），第 2 个起依次追加阿拉伯数字（`Gemini 2`、`Gemini 3`、`Gemini 10`）并自动补空位。
+- **多账号 Google Antigravity 与网页桥接修复（v0.6.0）** — 本机 `agy` 按活跃邮箱自动归属并保留其他账号的历史缓存；支持一键导入 Google Cloud `client_secret.json` 解锁无限账号并发实时 OAuth；修复 Chrome 吞掉 `chrome://extensions` 的问题，改为弹出并高亮 `extension` 文件夹、提供持久 3 步拖拽引导及实时 **`扩展已连通 ✓`** 心跳徽章。
+- **内置 24 类 AI 协议 + 通用网关** — 涵盖订阅与编码（OpenAI、Google Gemini / Antigravity、Claude、Cursor、Grok Build/Bot、**Meta Muse Code**、**Cue / Manus**、GitHub Copilot）、国产平台（智谱 GLM / Z.ai、MiniMax、DeepSeek、Moonshot / Kimi & Kimi Code、硅基流动）、海外账单（OpenAI / Anthropic / Mistral / Perplexity / Together Org APIs、**xAI API Console**、**ElevenLabs**）以及 **OpenRouter / Poe / One-API & New-API 网关 / 自定义 HTTPS JSON**。
 - **Glisse 液态玻璃光学与微动效** — 基于 [`0kzh/glisse`](https://github.com/0kzh/glisse)（MIT）与 `motion/react`，配备 `layoutId` 液态玻璃滑动透镜标签、`ResizeObserver` 实测高度平滑展开抽屉（`bounce: 0`）、边缘羽化滚动遮罩、`0.96` 统一按压回弹及完整的 `prefers-reduced-motion` 无障碍支持。
 - **真实可信，零伪造数据** — 每项服务明确标注来源（`官方接口`、`agy CLI`、`浏览器桥接`、`缓存`、`未授权` 或 `暂不可获取`）；余额型接口只显示真实货币金额（如 `¥42.50`、`$17.50`），绝不编造百分比。
 - **零明文凭证存储** — 所有 OAuth Token 与 API Key 均分片加密写入 **Windows 凭据管理器**（自动突破 Windows 2,560 字节单条目上限），SQLite 仅保存非敏感标签、元信息与额度缓存快照。
@@ -54,7 +55,12 @@
 | **OpenAI** | ChatGPT Plus / Pro / Team / Business & Codex | **单一统一额度池**（2026-12 合并后 ChatGPT 高级推理 / Work 与 Codex 共享 5h / 7d 额度，基础 Instant 对话不计入）。已移除过时的网页端独立聊天计数卡片。 | `GET chatgpt.com/backend-api/wham/usage` + OAuth 刷新 |
 | **Google** | **Antigravity**（IDE & `agy` CLI）+ **Gemini App / 网页端** | **Antigravity**（IDE 与 `agy` CLI 共享开发池）与 **Gemini App / 网页端**（`/u/0`、`/u/1`...）为**两个完全独立的池**。个人消费级旧版 *Gemini CLI* 已于 2026 年中下线，默认关闭（企业版 / Workspace 可按账号手动开启）。 | Cloud Code OAuth / 官方 `agy usage --json` + Browser Bridge（`jSf9Qc`） |
 | **Claude** | Claude Pro / Max & Claude Code | 统一 5h 会话、7d 周窗口及分模型桶（如 Opus）。 | `GET api.anthropic.com/api/oauth/usage`（`~/.claude/.credentials.json`） |
-| **Grok** | SuperGrok / Grok Build & 网页端 | 直连计费额度池或 Browser Bridge（`grok.com`）。 | `GET cli-chat-proxy.grok.com/v1/billing?format=credits` + Browser Bridge |
+| **Grok** | SuperGrok / Grok Build / Grok Bot | 统一周度池，支持直连计费、`grok usage --json` CLI 与 Browser Bridge（`grok.com`）。 | `GET cli-chat-proxy.grok.com/v1/billing?format=credits` + `grok` CLI + Bridge |
+| **Meta Muse Code** | Muse Code 订阅（5h / 周度） | 官方 `muse usage --json` CLI 或 `dca:` 设备码 Token 接口。 | `muse usage --json` / `POST api.meta.ai/muse-code/key` |
+| **Cue / Manus** | 可用积分与每日刷新进度 | 总积分、月度/周期积分及每日刷新窗口。 | `POST api.manus.im/user.v1.UserService/GetAvailableCredits` |
+| **xAI API Console** | API 预付余额（`USD`） | 独立于 SuperGrok / Grok Build，正确解析负数美分账本。 | `GET management-api.x.ai/v1/billing/teams/{id}/prepaid/balance` |
+| **ElevenLabs** | 字符配额与重置倒计时 | 精确剩余 `%`、剩余字数与月度重置时间。 | `GET api.elevenlabs.io/v1/user/subscription` |
+| **Poe** | 官方计算点数余额 | `current_point_balance`（`pts`）。 | `GET api.poe.com/usage/current_balance` |
 | **GitHub Copilot** | Premium interactions、Chat & Completions | 按月周期刷新。 | `GET api.github.com/copilot_internal/user` |
 | **Cursor** | 个人套餐 / Team 账单 | 套餐 `%` + Auto/API 细分；团队返回消费或自定义月预算 `%` | `GET cursor.com/api/usage-summary` / `POST api.cursor.com/teams/spend` |
 | **智谱 GLM / Z.ai** | GLM Coding Plan（`.cn` / `z.ai`） | 5h / 周 / MCP 工具调用额度 `%` | `GET open.bigmodel.cn/api/monitor/usage/quota/limit` |
@@ -120,7 +126,7 @@ flowchart LR
 ## 快速开始
 
 ### 安装使用（Windows 10 / 11 x64）
-前往 [Releases](https://github.com/haoyuliu-hub/quotaglass/releases) 下载 `QuotaGlass_0.5.0_x64-setup.exe`（NSIS，推荐）或 `QuotaGlass_0.5.0_x64_en-US.msi`。
+前往 [Releases](https://github.com/haoyuliu-hub/quotaglass/releases) 下载 `QuotaGlass_0.6.0_x64-setup.exe`（NSIS，推荐）或 `QuotaGlass_0.6.0_x64_en-US.msi`。
 
 首次启动会自动**只读导入**本机 `~/.codex/auth.json`（如存在）到 Windows 凭据管理器，不会修改原文件；其余所有平台与多账号均可在 **设置 → 账号管理** 中自由添加。
 

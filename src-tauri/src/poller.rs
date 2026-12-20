@@ -4,7 +4,7 @@ use crate::models::{
 };
 use crate::providers::{
     api_balance, build_http_client, claude, coding_plans, copilot, gemini_web_bridge,
-    google_agy_cli, google_cloudcode, grok, openai_codex,
+    google_agy_cli, google_cloudcode, grok, muse, openai_codex,
 };
 use crate::secrets;
 use crate::storage::db::Database;
@@ -21,19 +21,47 @@ fn extract_balance_display(services: &[ServiceQuota]) -> Option<String> {
     })
 }
 
-/// Returns the single Google account allowed to read the global `agy.exe` session
-/// so secondary Google accounts never mirror Account 1's quota.
-pub fn find_primary_agy_google_id(accounts: &[AccountConfig]) -> Option<String> {
+/// Resolves the single Google account that owns the currently active global `agy.exe` session.
+/// Uses email matching first so switching accounts inside Antigravity never overwrites the wrong account.
+pub fn resolve_agy_owner_google_id(
+    accounts: &[AccountConfig],
+    active_agy_email: Option<&str>,
+) -> Option<String> {
     let mut googles: Vec<&AccountConfig> = accounts
         .iter()
         .filter(|a| a.enabled && a.kind == AccountKind::Google)
         .collect();
     googles.sort_by_key(|a| (a.sort_order, a.id.as_str()));
+
+    if let Some(active_em) = active_agy_email
+        .map(str::trim)
+        .filter(|s| s.contains('@') && !s.is_empty())
+    {
+        if let Some(matched) = googles.iter().find(|a| {
+            a.email
+                .as_deref()
+                .map(|e| e.trim().eq_ignore_ascii_case(active_em))
+                .unwrap_or(false)
+        }) {
+            return Some(matched.id.clone());
+        }
+        // No account carries this email yet: attribute to the first unattributed non-OAuth-only account.
+        return googles
+            .iter()
+            .find(|a| a.email.is_none() && a.agy_mode != AgyMode::OAuthCloudCode)
+            .map(|a| a.id.clone());
+    }
+
     googles
         .iter()
         .find(|a| a.agy_mode == AgyMode::LocalCli)
         .or_else(|| googles.iter().find(|a| a.agy_mode == AgyMode::Auto))
         .map(|a| a.id.clone())
+}
+
+pub fn find_primary_agy_google_id(accounts: &[AccountConfig]) -> Option<String> {
+    let active_email = google_agy_cli::discover_agy_display_email();
+    resolve_agy_owner_google_id(accounts, active_email.as_deref())
 }
 
 pub async fn fetch_single_account(
@@ -47,9 +75,13 @@ pub async fn fetch_single_account(
 
     let (mut services, discovered_plan, discovered_email, connected, err_msg) = match account.kind {
         AccountKind::OpenAi => openai_codex::fetch_openai_account(client, account).await,
-        AccountKind::Google => fetch_google_account(client, settings, account, allow_local_agy).await,
+        AccountKind::Google => {
+            fetch_google_account(client, settings, account, allow_local_agy, &cached_services).await
+        }
         AccountKind::Claude => claude::fetch_claude_account(client, account).await,
         AccountKind::Grok => grok::fetch_grok_account(client, account).await,
+        AccountKind::Muse => muse::fetch_muse_account(client, account).await,
+        AccountKind::Manus => api_balance::fetch_manus_account(client, account).await,
         AccountKind::Copilot => copilot::fetch_copilot_account(client, account).await,
         AccountKind::Cursor | AccountKind::Zhipu | AccountKind::MiniMax => {
             coding_plans::fetch_coding_plan_account(client, account).await
@@ -67,6 +99,9 @@ pub async fn fetch_single_account(
         | AccountKind::Mistral
         | AccountKind::Perplexity
         | AccountKind::Together
+        | AccountKind::Poe
+        | AccountKind::XaiApi
+        | AccountKind::ElevenLabs
         | AccountKind::Custom => api_balance::fetch_balance_account(client, account).await,
     };
 
@@ -142,21 +177,38 @@ async fn fetch_google_account(
     settings: &AppSettings,
     account: &AccountConfig,
     allow_local_agy: bool,
+    cached_services: &[ServiceQuota],
 ) -> (Vec<ServiceQuota>, Option<String>, Option<String>, bool, Option<String>) {
     let now = now_unix();
     let has_oauth = secrets::has_google_secret(&account.id);
+
+    let cached_agy_fallback = |now_ts: i64| -> ServiceQuota {
+        if let Some(prev) = cached_services
+            .iter()
+            .find(|c| c.service_id == "antigravity" && !c.windows.is_empty())
+        {
+            let mut cached = prev.clone();
+            cached.status = QuotaStatus::Cached;
+            cached.status_reason = Some(
+                "本机 agy 当前已切换至其他账号（保留此账号上次同步缓存；切回或配置独立 OAuth 可实时刷新）".into(),
+            );
+            cached
+        } else {
+            ServiceQuota::auth_required(
+                "antigravity",
+                "Antigravity",
+                "独立账号：导入 Google OAuth 客户端 JSON 可并发实时监控，或在 Antigravity 切至此邮箱同步",
+                now_ts,
+            )
+        }
+    };
 
     let (mut antigravity, gemini_cli, mut email, tier_label) = match account.agy_mode {
         AgyMode::LocalCli => {
             let agy = if allow_local_agy {
                 google_agy_cli::fetch_via_agy_cli(settings.agy_path.as_deref(), None).await
             } else {
-                ServiceQuota::auth_required(
-                    "antigravity",
-                    "Antigravity",
-                    "本机 agy 仅绑定主账号；请使用独立 Google OAuth 或下方 Gemini 网页端槽位",
-                    now,
-                )
+                cached_agy_fallback(now)
             };
             let cli = if account.enable_legacy_gemini_cli && has_oauth {
                 let (_, c, _, _) = google_cloudcode::fetch_google_cloudcode_services(
@@ -199,16 +251,16 @@ async fn fetch_google_account(
                 .await
             } else {
                 (
-                    ServiceQuota::auth_required(
-                        "antigravity",
-                        "Antigravity",
-                        if allow_local_agy {
-                            "未授权：请在设置中完成登录或导入 OAuth JSON"
-                        } else {
-                            "本机 agy 仅绑定主账号；请通过下方网页桥接或独立 OAuth 连接"
-                        },
-                        now,
-                    ),
+                    if allow_local_agy {
+                        ServiceQuota::auth_required(
+                            "antigravity",
+                            "Antigravity",
+                            "未授权：请在设置中完成登录或导入 OAuth JSON",
+                            now,
+                        )
+                    } else {
+                        cached_agy_fallback(now)
+                    },
                     ServiceQuota::auth_required(
                         "gemini_cli",
                         "Legacy Gemini CLI（Workspace / 企业版）",
@@ -255,8 +307,8 @@ async fn fetch_google_account(
     }
 
     let connected = has_oauth
-        || services[0].status == QuotaStatus::Live
-        || services[1].status == QuotaStatus::Live;
+        || matches!(services[0].status, QuotaStatus::Live | QuotaStatus::Cached)
+        || matches!(services[1].status, QuotaStatus::Live | QuotaStatus::Cached);
 
     let err_msg = if has_oauth && services[0].status == QuotaStatus::Error {
         services[0].status_reason.clone()
@@ -340,4 +392,54 @@ pub fn load_cached_account_states(db: &Database) -> Vec<AccountState> {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mk_google(id: &str, sort: i32, email: Option<&str>) -> AccountConfig {
+        AccountConfig {
+            id: id.into(),
+            kind: AccountKind::Google,
+            label: id.into(),
+            email: email.map(ToString::to_string),
+            plan_label: None,
+            enabled: true,
+            sort_order: sort,
+            google_browser_slot: Some(sort as u8),
+            agy_mode: AgyMode::Auto,
+            agy_profile_dir: None,
+            enable_legacy_gemini_cli: false,
+            region: None,
+            custom_endpoint: None,
+            custom_json_path: None,
+            custom_unit: None,
+        }
+    }
+
+    #[test]
+    fn resolves_agy_owner_by_active_email_without_cross_account_pollution() {
+        let accounts = vec![
+            mk_google("google-1", 0, Some("first@example.com")),
+            mk_google("google-2", 1, Some("second@example.com")),
+            mk_google("google-3", 2, None),
+        ];
+        assert_eq!(
+            resolve_agy_owner_google_id(&accounts, Some("second@example.com")).as_deref(),
+            Some("google-2")
+        );
+        assert_eq!(
+            resolve_agy_owner_google_id(&accounts, Some("third@example.com")).as_deref(),
+            Some("google-3")
+        );
+        let all_named = vec![
+            mk_google("google-1", 0, Some("first@example.com")),
+            mk_google("google-2", 1, Some("second@example.com")),
+        ];
+        assert_eq!(
+            resolve_agy_owner_google_id(&all_named, Some("other@example.com")),
+            None
+        );
+    }
 }

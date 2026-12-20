@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Glass } from 'glisse';
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react';
+import { invoke } from '@tauri-apps/api/core';
 import {
   Lock,
   Minimize2,
   Plus,
   RefreshCw,
+  ScanSearch,
   Search,
   Settings,
   WifiOff,
@@ -361,7 +363,64 @@ export function ExpandedIsland({
                 gap: compact ? 8 : 16,
               }}
             >
-              {visibleAccounts.length === 0 ? (
+              {dashboard.accounts.length === 0 ? (
+                <div
+                  className="qg-inset-group"
+                  style={{
+                    padding: '28px 18px',
+                    textAlign: 'center',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ fontSize: 13.5, fontWeight: 620, color: 'var(--text-primary)' }}>
+                    尚未添加 AI 账号
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--text-tertiary)', lineHeight: 1.5, maxWidth: 260 }}>
+                    支持自动扫描本机已登录凭证，或手动添加任意数量的 24 类 AI 平台。
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+                    <button
+                      type="button"
+                      className="glass-tab"
+                      style={{
+                        padding: '6px 12px',
+                        background: 'var(--accent-focus)',
+                        color: '#fff',
+                        borderColor: 'transparent',
+                        fontWeight: 560,
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void invoke('scan_local_accounts').then(() => onRefresh());
+                      }}
+                    >
+                      <span className="glass-tab-content">
+                        <ScanSearch size={12.5} /> 自动扫描本机
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="glass-tab"
+                      style={{
+                        padding: '6px 12px',
+                        background: 'var(--glass-surface-hover)',
+                        borderColor: 'var(--glass-border)',
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenSettings();
+                      }}
+                    >
+                      <span className="glass-tab-content">
+                        <Plus size={12.5} /> 添加账号
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              ) : visibleAccounts.length === 0 ? (
                 <div style={{ padding: '36px 12px', textAlign: 'center', fontSize: 12, color: 'var(--text-tertiary)' }}>
                   没有匹配的账号
                 </div>

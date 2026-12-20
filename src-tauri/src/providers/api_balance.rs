@@ -815,6 +815,331 @@ pub async fn fetch_one_api_account(
     }
 }
 
+fn extract_manus_session_token(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.split(';').find_map(|part| {
+        let p = part.trim();
+        p.strip_prefix("session_id=")
+    }) {
+        return rest.trim().to_string();
+    }
+    trimmed
+        .strip_prefix("Bearer ")
+        .or_else(|| trimmed.strip_prefix("bearer "))
+        .unwrap_or(trimmed)
+        .trim()
+        .to_string()
+}
+
+pub fn parse_manus_credits(raw: &str, now: i64) -> Result<ServiceQuota> {
+    let val: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| anyhow!("invalid Manus credits JSON: {e}"))?;
+    let total = val
+        .get("totalCredits")
+        .or_else(|| val.get("total_credits"))
+        .and_then(value_as_f64)
+        .unwrap_or(0.0);
+    let refresh = val
+        .get("refreshCredits")
+        .or_else(|| val.get("refresh_credits"))
+        .and_then(value_as_f64);
+    let max_refresh = val
+        .get("maxRefreshCredits")
+        .or_else(|| val.get("max_refresh_credits"))
+        .and_then(value_as_f64);
+    let pro_monthly = val
+        .get("proMonthlyCredits")
+        .or_else(|| val.get("pro_monthly_credits"))
+        .and_then(value_as_f64)
+        .unwrap_or(0.0);
+    let periodic = val
+        .get("periodicCredits")
+        .or_else(|| val.get("periodic_credits"))
+        .and_then(value_as_f64)
+        .unwrap_or(0.0);
+    let next_refresh = val
+        .get("nextRefreshTime")
+        .or_else(|| val.get("next_refresh_time"))
+        .and_then(|v| match v {
+            serde_json::Value::String(s) => crate::providers::parse_rfc3339_to_unix(s),
+            serde_json::Value::Number(n) => n.as_i64().map(|t| if t > 10_000_000_000 { t / 1000 } else { t }),
+            _ => None,
+        });
+
+    let mut windows = Vec::new();
+    if let (Some(r), Some(max_r)) = (refresh, max_refresh) {
+        if max_r > 0.0 && max_r.is_finite() && r.is_finite() {
+            let pct = (((r / max_r) * 100.0).clamp(0.0, 100.0) * 10.0).round() / 10.0;
+            windows.push(QuotaWindow {
+                id: "manus_refresh".into(),
+                label: "每日刷新积分".into(),
+                remaining_percent: pct,
+                used_percent: ((100.0 - pct) * 10.0).round() / 10.0,
+                window_seconds: Some(86_400),
+                resets_at: next_refresh,
+                is_shared: false,
+            });
+        }
+    }
+
+    let display = format!("{total:.0} 积分");
+    let note = if pro_monthly > 0.0 || periodic > 0.0 {
+        Some(format!(
+            "含月度积分 {pro_monthly:.0} · 周期积分 {periodic:.0}"
+        ))
+    } else {
+        None
+    };
+
+    Ok(ServiceQuota {
+        service_id: "manus_credits".into(),
+        display_name: "Cue / Manus 积分".into(),
+        status: QuotaStatus::Live,
+        provenance: QuotaProvenance::OfficialApi,
+        status_reason: None,
+        windows,
+        models: Vec::new(),
+        credits: Some(CreditsInfo {
+            has_credits: total > 0.0,
+            unlimited: false,
+            balance: Some(format!("{total:.0}")),
+            reset_credits_available: None,
+            balance_display: Some(display),
+            balance_amount: Some(total),
+            currency: Some("credits".into()),
+            budget_limit: max_refresh,
+        }),
+        shared_note: note,
+        fetched_at: now,
+    })
+}
+
+pub fn parse_poe_balance(raw: &str, now: i64) -> Result<ServiceQuota> {
+    let val: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| anyhow!("invalid Poe balance JSON: {e}"))?;
+    let points = val
+        .get("current_point_balance")
+        .and_then(value_as_f64)
+        .ok_or_else(|| anyhow!("Poe 响应缺少 current_point_balance"))?;
+    Ok(ServiceQuota {
+        service_id: "poe_points".into(),
+        display_name: "Poe 计算点数".into(),
+        status: QuotaStatus::Live,
+        provenance: QuotaProvenance::OfficialApi,
+        status_reason: None,
+        windows: Vec::new(),
+        models: Vec::new(),
+        credits: Some(CreditsInfo {
+            has_credits: points > 0.0,
+            unlimited: false,
+            balance: Some(format!("{points:.0}")),
+            reset_credits_available: None,
+            balance_display: Some(format!("{points:.0} pts")),
+            balance_amount: Some(points),
+            currency: Some("pts".into()),
+            budget_limit: None,
+        }),
+        shared_note: None,
+        fetched_at: now,
+    })
+}
+
+/// Parses xAI Management API prepaid balance (`total.val` is inverted USD cents as string: `"-1000"` => `$10.00` remaining).
+pub fn parse_xai_prepaid_balance(raw: &str, now: i64) -> Result<ServiceQuota> {
+    let val: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| anyhow!("invalid xAI balance JSON: {e}"))?;
+    let cents = val
+        .get("total")
+        .and_then(|t| t.get("val"))
+        .or_else(|| val.get("balance").and_then(|b| b.get("val")))
+        .or_else(|| val.get("val"))
+        .and_then(value_as_f64)
+        .ok_or_else(|| anyhow!("xAI 账单响应缺少 total.val 字段"))?;
+    // xAI ledger encodes prepaid credit as a negative liability in integer USD cents.
+    let remaining_usd = (-cents / 100.0).max(0.0);
+    Ok(ServiceQuota {
+        service_id: "xai_api_balance".into(),
+        display_name: "xAI API 预付余额".into(),
+        status: QuotaStatus::Live,
+        provenance: QuotaProvenance::OfficialApi,
+        status_reason: None,
+        windows: Vec::new(),
+        models: Vec::new(),
+        credits: Some(CreditsInfo {
+            has_credits: remaining_usd > 0.0,
+            unlimited: false,
+            balance: Some(format!("{remaining_usd:.2}")),
+            reset_credits_available: None,
+            balance_display: Some(format!("${remaining_usd:.2}")),
+            balance_amount: Some(remaining_usd),
+            currency: Some("USD".into()),
+            budget_limit: None,
+        }),
+        shared_note: Some("来自 xAI Management API（独立于 SuperGrok / Grok Build 订阅额度）。".into()),
+        fetched_at: now,
+    })
+}
+
+pub fn parse_elevenlabs_subscription(raw: &str, now: i64) -> Result<ServiceQuota> {
+    let val: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| anyhow!("invalid ElevenLabs JSON: {e}"))?;
+    let used = val
+        .get("character_count")
+        .and_then(value_as_f64)
+        .ok_or_else(|| anyhow!("ElevenLabs 响应缺少 character_count"))?;
+    let limit = val
+        .get("character_limit")
+        .and_then(value_as_f64)
+        .ok_or_else(|| anyhow!("ElevenLabs 响应缺少 character_limit"))?;
+    let reset = val
+        .get("next_character_count_reset_unix")
+        .and_then(|v| v.as_i64())
+        .filter(|t| *t > 0);
+    let tier = val
+        .get("tier")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let rem = (limit - used).max(0.0);
+    let rem_pct = if limit > 0.0 {
+        (((rem / limit) * 100.0).clamp(0.0, 100.0) * 10.0).round() / 10.0
+    } else {
+        0.0
+    };
+    let windows = if limit > 0.0 {
+        vec![QuotaWindow {
+            id: "elevenlabs_chars".into(),
+            label: "本月字符配额".into(),
+            remaining_percent: rem_pct,
+            used_percent: ((100.0 - rem_pct) * 10.0).round() / 10.0,
+            window_seconds: Some(30 * 86_400),
+            resets_at: reset,
+            is_shared: false,
+        }]
+    } else {
+        Vec::new()
+    };
+    Ok(ServiceQuota {
+        service_id: "elevenlabs_chars".into(),
+        display_name: "ElevenLabs 字符配额".into(),
+        status: QuotaStatus::Live,
+        provenance: QuotaProvenance::OfficialApi,
+        status_reason: None,
+        windows,
+        models: Vec::new(),
+        credits: Some(CreditsInfo {
+            has_credits: rem > 0.0,
+            unlimited: false,
+            balance: Some(format!("{rem:.0}")),
+            reset_credits_available: None,
+            balance_display: Some(format!("{rem:.0} 字")),
+            balance_amount: Some(rem),
+            currency: Some("chars".into()),
+            budget_limit: Some(limit),
+        }),
+        shared_note: tier.map(|t| format!("当前档位：{t} · 已用 {used:.0} / {limit:.0} 字。")),
+        fetched_at: now,
+    })
+}
+
+pub async fn fetch_manus_account(
+    client: &reqwest::Client,
+    account: &AccountConfig,
+) -> (Vec<ServiceQuota>, Option<String>, Option<String>, bool, Option<String>) {
+    let now = now_unix();
+    let Some(raw_token) = secrets::load_api_key_secret("manus", &account.id)
+        .ok()
+        .flatten()
+    else {
+        return (
+            vec![ServiceQuota::auth_required(
+                "manus_credits",
+                "Cue / Manus 积分",
+                "未配置 session_id：请在设置中粘贴 Manus session_id 或完整 Cookie",
+                now,
+            )],
+            None,
+            None,
+            false,
+            None,
+        );
+    };
+    let session = extract_manus_session_token(&raw_token);
+    let resp = match client
+        .post("https://api.manus.im/user.v1.UserService/GetAvailableCredits")
+        .bearer_auth(&session)
+        .header("Accept", "application/json")
+        .json(&serde_json::json!({}))
+        .send()
+        .await
+    {
+        Ok(r) => r,
+        Err(e) => {
+            let msg = format!("网络请求失败: {e}");
+            return (
+                vec![ServiceQuota::error(
+                    "manus_credits",
+                    "Cue / Manus 积分",
+                    msg.clone(),
+                    now,
+                )],
+                None,
+                None,
+                true,
+                Some(msg),
+            );
+        }
+    };
+    if resp.status().as_u16() == 401 || resp.status().as_u16() == 403 {
+        return (
+            vec![ServiceQuota::auth_required(
+                "manus_credits",
+                "Cue / Manus 积分",
+                "Manus session_id 已失效，请重新粘贴 Cookie",
+                now,
+            )],
+            None,
+            None,
+            true,
+            Some(format!("HTTP {}", resp.status().as_u16())),
+        );
+    }
+    if !resp.status().is_success() {
+        let msg = format!("Cue / Manus 返回 HTTP {}", resp.status().as_u16());
+        return (
+            vec![ServiceQuota::error(
+                "manus_credits",
+                "Cue / Manus 积分",
+                msg.clone(),
+                now,
+            )],
+            None,
+            None,
+            true,
+            Some(msg),
+        );
+    }
+    let raw = resp.text().await.unwrap_or_default();
+    match parse_manus_credits(&raw, now) {
+        Ok(sq) => (vec![sq], None, None, true, None),
+        Err(e) => {
+            let msg = e.to_string();
+            (
+                vec![ServiceQuota::error(
+                    "manus_credits",
+                    "Cue / Manus 积分",
+                    msg.clone(),
+                    now,
+                )],
+                None,
+                None,
+                true,
+                Some(msg),
+            )
+        }
+    }
+}
+
 pub async fn fetch_balance_account(
     client: &reqwest::Client,
     account: &AccountConfig,
@@ -921,6 +1246,52 @@ pub async fn fetch_balance_account(
             "USD",
             "bearer",
         ),
+        AccountKind::Poe => (
+            "poe",
+            "poe_points",
+            "Poe 计算点数",
+            "https://api.poe.com/usage/current_balance".to_string(),
+            "pts",
+            "bearer",
+        ),
+        AccountKind::ElevenLabs => (
+            "eleven_labs",
+            "elevenlabs_chars",
+            "ElevenLabs 字符配额",
+            "https://api.elevenlabs.io/v1/user/subscription".to_string(),
+            "chars",
+            "x_api_key",
+        ),
+        AccountKind::XaiApi => {
+            let team_id = account
+                .custom_json_path
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+                .unwrap_or("");
+            if team_id.is_empty() {
+                return (
+                    vec![ServiceQuota::auth_required(
+                        "xai_api_balance",
+                        "xAI API 预付余额",
+                        "请在设置中填写 xAI Team ID（在 console.x.ai 账单页查看）与 Management API Key",
+                        now,
+                    )],
+                    None,
+                    None,
+                    false,
+                    None,
+                );
+            }
+            (
+                "xai_api",
+                "xai_api_balance",
+                "xAI API 预付余额",
+                format!("https://management-api.x.ai/v1/billing/teams/{team_id}/prepaid/balance"),
+                "USD",
+                "bearer",
+            )
+        }
         AccountKind::Custom => {
             let endpoint = account
                 .custom_endpoint
@@ -1028,6 +1399,9 @@ pub async fn fetch_balance_account(
         AccountKind::Mistral => parse_mistral_admin_usage(&raw, budget, now),
         AccountKind::Perplexity => parse_perplexity_usage(&raw, budget, now),
         AccountKind::Together => parse_together_usage(&raw, budget, now),
+        AccountKind::Poe => parse_poe_balance(&raw, now),
+        AccountKind::XaiApi => parse_xai_prepaid_balance(&raw, now),
+        AccountKind::ElevenLabs => parse_elevenlabs_subscription(&raw, now),
         AccountKind::Custom => parse_custom_quota(
             &raw,
             account.custom_json_path.as_deref().unwrap_or("balance"),
@@ -1122,5 +1496,27 @@ mod tests {
         let tog = r#"{"data":[{"cost":8.0},{"cost":2.0}]}"#;
         let sq_tog = parse_together_usage(tog, Some(40.0), 1000).unwrap();
         assert!((sq_tog.windows[0].remaining_percent - 75.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn parses_manus_poe_xai_api_and_elevenlabs() {
+        let manus = r#"{"totalCredits":1250,"proMonthlyCredits":1000,"periodicCredits":250,"refreshCredits":180,"maxRefreshCredits":300,"nextRefreshTime":"2026-12-21T00:00:00Z"}"#;
+        let sq_m = parse_manus_credits(manus, 1000).unwrap();
+        assert_eq!(sq_m.credits.unwrap().balance_display.as_deref(), Some("1250 积分"));
+        assert!((sq_m.windows[0].remaining_percent - 60.0).abs() < 0.1);
+        assert_eq!(extract_manus_session_token("foo=bar; session_id=abc123; path=/"), "abc123");
+
+        let poe = r#"{"current_point_balance":4200}"#;
+        let sq_p = parse_poe_balance(poe, 1000).unwrap();
+        assert_eq!(sq_p.credits.unwrap().balance_display.as_deref(), Some("4200 pts"));
+
+        let xai = r#"{"total":{"val":"-1525"}}"#;
+        let sq_x = parse_xai_prepaid_balance(xai, 1000).unwrap();
+        assert_eq!(sq_x.credits.unwrap().balance_display.as_deref(), Some("$15.25"));
+
+        let el = r#"{"tier":"creator","character_count":25000,"character_limit":100000,"next_character_count_reset_unix":1800000000}"#;
+        let sq_e = parse_elevenlabs_subscription(el, 1000).unwrap();
+        assert!((sq_e.windows[0].remaining_percent - 75.0).abs() < 0.1);
+        assert_eq!(sq_e.credits.unwrap().balance_display.as_deref(), Some("75000 字"));
     }
 }

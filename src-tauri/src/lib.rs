@@ -81,11 +81,14 @@ pub fn run() {
             commands::import_codex_local,
             commands::import_claude_local,
             commands::import_grok_local,
+            commands::import_muse_local,
             commands::import_google_oauth_json,
+            commands::import_google_oauth_client_json,
             commands::save_google_oauth_client_config,
             commands::start_google_oauth_login,
             commands::register_browser_bridge,
             commands::open_bridge_folder,
+            commands::copy_text_to_clipboard,
             commands::scan_local_accounts,
             commands::launch_agy_login,
             commands::open_external_url,
@@ -123,10 +126,8 @@ pub fn run() {
             // Settings window is created lazily on demand in `commands::show_settings_window`
             // so idle background mode does not pay for a second hidden WebView2 renderer.
 
-            // Silently stage extension files & auto-register Native Messaging Host (HKCU, no admin).
-            if !providers::gemini_web_bridge::is_bridge_registered() {
-                let _ = commands::stage_and_register_bridge(&handle);
-            }
+            // Always re-stage extension files & ensure Native Messaging Host is registered (HKCU, no admin).
+            let _ = commands::stage_and_register_bridge(&handle);
 
             // Initial non-blocking background refresh & periodic poller.
             let poll_handle = handle.clone();

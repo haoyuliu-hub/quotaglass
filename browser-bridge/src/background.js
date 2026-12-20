@@ -54,7 +54,23 @@ async function forwardQuota(message) {
   }
 }
 
+function sendPing() {
+  const port = connectHost();
+  if (!port) return;
+  try {
+    port.postMessage({
+      version: 1,
+      provider: 'ping',
+      observed_at: Math.floor(Date.now() / 1000),
+      payload: { extension_version: chrome.runtime.getManifest().version },
+    });
+  } catch {
+    hostPort = null;
+  }
+}
+
 async function refreshOpenTabs() {
+  sendPing();
   const tabs = await chrome.tabs.query({
     url: ['https://gemini.google.com/*', 'https://grok.com/*'],
   });
@@ -87,3 +103,5 @@ chrome.alarms.create(REFRESH_ALARM, { periodInMinutes: REFRESH_INTERVAL_MINUTES 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === REFRESH_ALARM) void refreshOpenTabs();
 });
+
+sendPing();

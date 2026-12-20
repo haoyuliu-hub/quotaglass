@@ -8,7 +8,13 @@ use crate::providers::parse_rfc3339_to_unix;
 use crate::secrets;
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+use tokio::process::Command;
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 const GROK_BILLING_URL: &str = "https://cli-chat-proxy.grok.com/v1/billing?format=credits";
 const FRESH_MAX_AGE_SECS: i64 = 5 * 60;
@@ -81,6 +87,107 @@ fn parse_reset_value(v: Option<&serde_json::Value>) -> Option<i64> {
     }
 }
 
+pub fn locate_grok_binary() -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            candidates.push(dir.join("grok.exe"));
+            candidates.push(dir.join("grok.cmd"));
+        }
+    }
+    if let Some(home) = dirs::home_dir() {
+        candidates.push(home.join(".local/bin/grok.exe"));
+        candidates.push(home.join(".local/bin/grok.cmd"));
+    }
+    if let Some(local) = dirs::data_local_dir() {
+        candidates.push(local.join("Microsoft/WinGet/Links/grok.exe"));
+    }
+    candidates.into_iter().find(|p| p.exists())
+}
+
+/// Parses `grok usage --json` (Grok Build CLI) when `status == "ok"` and `partialFailure` is null.
+pub fn parse_grok_cli_usage_json(raw: &str, now: i64) -> Result<ServiceQuota> {
+    let val: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| anyhow!("invalid grok usage JSON: {e}"))?;
+    let status = val.get("status").and_then(|v| v.as_str()).unwrap_or("");
+    if status != "ok" {
+        return Err(anyhow!("grok usage 状态非 ok: {status}"));
+    }
+    if let Some(pf) = val.get("partialFailure") {
+        if !pf.is_null() {
+            return Err(anyhow!("grok usage 返回 partialFailure"));
+        }
+    }
+    let used_raw = val
+        .get("usedPercent")
+        .or_else(|| val.get("used_percent"))
+        .and_then(|v| v.as_f64())
+        .filter(|v| v.is_finite() && (0.0..=100.0).contains(v))
+        .ok_or_else(|| anyhow!("grok usage 缺少有效的 usedPercent"))?;
+    let used = used_raw.clamp(0.0, 100.0);
+    let rem = ((100.0 - used) * 10.0).round() / 10.0;
+    let reset = parse_reset_value(val.get("resetsAt").or_else(|| val.get("resets_at")));
+    let period = val
+        .get("period")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let window_seconds = if period == "weekly" {
+        Some(604_800)
+    } else if period == "monthly" {
+        Some(30 * 86_400)
+    } else {
+        None
+    };
+
+    Ok(ServiceQuota {
+        service_id: "grok_quota".into(),
+        display_name: "Grok / Build / Bot".into(),
+        status: QuotaStatus::Live,
+        provenance: QuotaProvenance::LocalCli,
+        status_reason: None,
+        windows: vec![QuotaWindow {
+            id: "grok_cli_usage".into(),
+            label: if period == "monthly" {
+                "Grok 月度额度池".into()
+            } else {
+                "Grok Build / Bot 周度池".into()
+            },
+            remaining_percent: rem,
+            used_percent: (used * 10.0).round() / 10.0,
+            window_seconds,
+            resets_at: reset,
+            is_shared: true,
+        }],
+        models: Vec::new(),
+        credits: None,
+        shared_note: Some("SuperGrok、Grok Build CLI 与 Grok Bot 共享统一周期额度池。".into()),
+        fetched_at: now,
+    })
+}
+
+async fn fetch_via_grok_cli(bin: &Path, now: i64) -> Option<ServiceQuota> {
+    let mut cmd = Command::new(bin);
+    cmd.args(["usage", "--json"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    {
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let out = tokio::time::timeout(Duration::from_secs(15), cmd.output())
+        .await
+        .ok()?
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    parse_grok_cli_usage_json(&stdout, now).ok()
+}
+
 pub fn parse_grok_billing(raw: &str, now: i64) -> Result<ServiceQuota> {
     let resp: BillingResponse =
         serde_json::from_str(raw).map_err(|e| anyhow!("invalid Grok billing JSON: {e}"))?;
@@ -119,14 +226,14 @@ pub fn parse_grok_billing(raw: &str, now: i64) -> Result<ServiceQuota> {
     }
     Ok(ServiceQuota {
         service_id: "grok_quota".into(),
-        display_name: "Grok / Grok Build".into(),
+        display_name: "Grok / Build / Bot".into(),
         status: QuotaStatus::Live,
         provenance: QuotaProvenance::OfficialApi,
         status_reason: None,
         windows,
         models: Vec::new(),
         credits: None,
-        shared_note: None,
+        shared_note: Some("SuperGrok、Grok Build 与 Grok Bot 共享统一周度池；xAI API 账单请在添加账号中选择 xAI API。".into()),
         fetched_at: now,
     })
 }
@@ -236,7 +343,14 @@ pub async fn fetch_grok_account(
         }
     }
 
-    // 2. Fallback to optional Browser Bridge (`grok_u{slot}.json`).
+    // 2. Fallback to local Grok Build CLI (`grok usage --json`) when installed.
+    if let Some(bin) = locate_grok_binary() {
+        if let Some(sq) = fetch_via_grok_cli(&bin, now).await {
+            return (vec![sq], Some("Grok Build CLI".into()), None, true, None);
+        }
+    }
+
+    // 3. Fallback to optional Browser Bridge (`grok_u{slot}.json`).
     let bridge_path = grok_slot_cache_path(slot);
     if bridge_path.exists() {
         if let Ok(raw) = std::fs::read_to_string(&bridge_path) {
@@ -249,7 +363,7 @@ pub async fn fetch_grok_account(
     (
         vec![ServiceQuota::auth_required(
             "grok_quota",
-            "Grok / Grok Build",
+            "Grok / Build / Bot",
             "未连接凭证：请在设置中导入 ~/.grok/auth.json、粘贴 Token 或启用 Browser Bridge 并打开 grok.com",
             now,
         )],
@@ -280,5 +394,11 @@ mod tests {
         let bsq = parse_grok_bridge_cache(b, 0, 1050).unwrap();
         assert_eq!(bsq.status, QuotaStatus::Live);
         assert!((bsq.windows[0].remaining_percent - 75.0).abs() < 0.1);
+
+        let cli = r#"{"status":"ok","usedPercent":32.5,"period":"weekly","resetsAt":"2026-12-27T00:00:00Z","partialFailure":null}"#;
+        let csq = parse_grok_cli_usage_json(cli, 1000).unwrap();
+        assert_eq!(csq.provenance, QuotaProvenance::LocalCli);
+        assert!((csq.windows[0].remaining_percent - 67.5).abs() < 0.1);
+        assert_eq!(csq.windows[0].window_seconds, Some(604_800));
     }
 }

@@ -17,6 +17,11 @@ export type AccountKind =
   | 'mistral'
   | 'perplexity'
   | 'together'
+  | 'muse'
+  | 'manus'
+  | 'poe'
+  | 'xai_api'
+  | 'eleven_labs'
   | 'custom';
 
 export type ProviderCategory = 'subscription' | 'cn_api' | 'global_api' | 'gateway';
@@ -147,10 +152,13 @@ export interface DashboardState {
   last_global_refresh: number | null;
   docked_edge: DockEdge | null;
   bridge_registered: boolean;
+  bridge_connected: boolean;
+  bridge_last_seen: number | null;
   bridge_dir: string;
   bridge_extension_dir: string;
   google_oauth_client_configured: boolean;
   agy_cli_detected: boolean;
+  active_agy_email: string | null;
 }
 
 export const PROVIDER_META: Record<
@@ -201,10 +209,30 @@ export const PROVIDER_META: Record<
     short: 'Grok',
     defaultLabel: 'Grok',
     accent: '#a3a3a3',
-    desc: 'xAI SuperGrok / Grok Build (Token 或网页桥接)',
+    desc: 'SuperGrok / Grok Build / Grok Bot 统一周度池（CLI、Token 或网页桥接）',
     category: 'subscription',
-    hint: 'Token 或网页桥接',
+    hint: 'CLI / Token / 网页桥接',
     keyUrl: 'https://grok.com',
+  },
+  muse: {
+    name: 'Meta Muse',
+    short: 'Muse',
+    defaultLabel: 'Muse',
+    accent: '#0ea5e9',
+    desc: 'Meta Muse Code 订阅（muse usage --json 或 dca: 设备码 Token）',
+    category: 'subscription',
+    hint: 'CLI 或 dca: Token',
+    keyUrl: 'https://dev.meta.ai',
+  },
+  manus: {
+    name: 'Cue / Manus',
+    short: 'Manus',
+    defaultLabel: 'Manus',
+    accent: '#10b981',
+    desc: 'Cue / Manus 总积分、月度/周期积分与每日刷新进度',
+    category: 'subscription',
+    hint: 'session_id Cookie',
+    keyUrl: 'https://manus.im/app',
   },
   copilot: {
     name: 'Copilot',
@@ -326,6 +354,36 @@ export const PROVIDER_META: Record<
     hint: 'API Key',
     keyUrl: 'https://api.together.xyz/settings/api-keys',
   },
+  xai_api: {
+    name: 'xAI API',
+    short: 'xAI API',
+    defaultLabel: 'xAI API',
+    accent: '#71717a',
+    desc: 'xAI API Console 预付余额（独立于 SuperGrok / Grok Build）',
+    category: 'global_api',
+    hint: 'Team ID + Mgmt Key',
+    keyUrl: 'https://console.x.ai',
+  },
+  eleven_labs: {
+    name: 'ElevenLabs',
+    short: '11Labs',
+    defaultLabel: 'ElevenLabs',
+    accent: '#f59e0b',
+    desc: '官方语音合成本月字符配额剩余百分比与重置时间',
+    category: 'global_api',
+    hint: 'xi-api-key',
+    keyUrl: 'https://elevenlabs.io/app/settings/api-keys',
+  },
+  poe: {
+    name: 'Poe',
+    short: 'Poe',
+    defaultLabel: 'Poe',
+    accent: '#a855f7',
+    desc: 'Poe 官方 API 当前计算点数余额 (current_point_balance)',
+    category: 'gateway',
+    hint: 'POE API Key',
+    keyUrl: 'https://poe.com/api_key',
+  },
   open_router: {
     name: 'OpenRouter',
     short: 'OR',
@@ -357,24 +415,32 @@ export const PROVIDER_META: Record<
 };
 
 /**
- * Uniform Arabic-numeral natural naming across unlimited accounts of every AI provider:
- * `ChatGPT 1`, `Gemini 1`, `Gemini 2`, `Gemini 3`, ..., filling the smallest unused gap.
+ * Natural naming across unlimited accounts of every AI provider:
+ * 1st account has NO number (`ChatGPT`, `Gemini`, `Claude`, `Muse`),
+ * 2nd+ appends Arabic numerals (`Gemini 2`, `Gemini 3`, ...), filling the smallest unused gap.
  */
 export function nextNaturalAccountLabel(
   kind: AccountKind,
   accounts: { config: { kind: AccountKind; label: string } }[],
 ): string {
   const base = PROVIDER_META[kind].defaultLabel;
+  const legacyFirst = `${base} 1`;
+  const hasBase = accounts.some((acc) => {
+    if (acc.config.kind !== kind) return false;
+    const lbl = acc.config.label.trim();
+    return lbl === base || lbl === legacyFirst;
+  });
+  if (!hasBase) return base;
   const prefix = `${base} `;
   const used = new Set<number>();
   for (const acc of accounts) {
     if (acc.config.kind !== kind) continue;
     if (acc.config.label.startsWith(prefix)) {
       const n = Number(acc.config.label.slice(prefix.length).trim());
-      if (Number.isInteger(n) && n >= 1) used.add(n);
+      if (Number.isInteger(n) && n >= 2) used.add(n);
     }
   }
-  let n = 1;
+  let n = 2;
   while (used.has(n)) n += 1;
   return `${base} ${n}`;
 }

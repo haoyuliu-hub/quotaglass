@@ -3,7 +3,7 @@
 // into Windows Credential Manager.
 
 use crate::models::{AccountConfig, AccountKind, AgyMode};
-use crate::providers::{gemini_web_bridge, google_agy_cli};
+use crate::providers::{gemini_web_bridge, google_agy_cli, muse};
 use crate::secrets;
 use crate::storage::db::Database;
 use serde::{Deserialize, Serialize};
@@ -46,6 +46,11 @@ fn kind_slug(kind: AccountKind) -> &'static str {
         AccountKind::Mistral => "mistral",
         AccountKind::Perplexity => "perplexity",
         AccountKind::Together => "together",
+        AccountKind::Muse => "muse",
+        AccountKind::Manus => "manus",
+        AccountKind::Poe => "poe",
+        AccountKind::XaiApi => "xai_api",
+        AccountKind::ElevenLabs => "eleven_labs",
         AccountKind::Custom => "custom",
     }
 }
@@ -62,18 +67,31 @@ fn has_secret_for_account(acc: &AccountConfig) -> bool {
     }
 }
 
-/// Computes the smallest unused positive integer suffix for `{base} N` naming across any AI count.
+/// Natural naming across unlimited accounts of every AI provider:
+/// 1st account has NO number (`ChatGPT`, `Gemini`, `Claude`, `Muse`),
+/// 2nd+ appends Arabic numerals (`Gemini 2`, `Gemini 3`, ...), filling the smallest unused gap.
 pub fn next_natural_label(kind: AccountKind, accounts: &[AccountConfig]) -> String {
     let base = kind.natural_base_name();
+    let legacy_first = format!("{base} 1");
+    let has_base = accounts.iter().any(|a| {
+        if a.kind != kind {
+            return false;
+        }
+        let lbl = a.label.trim();
+        lbl == base || lbl == legacy_first
+    });
+    if !has_base {
+        return base.to_string();
+    }
     let prefix = format!("{base} ");
     let used: std::collections::BTreeSet<usize> = accounts
         .iter()
         .filter(|a| a.kind == kind)
         .filter_map(|a| a.label.strip_prefix(&prefix))
         .filter_map(|rest| rest.trim().parse::<usize>().ok())
-        .filter(|n| *n >= 1)
+        .filter(|n| *n >= 2)
         .collect();
-    let mut n = 1usize;
+    let mut n = 2usize;
     while used.contains(&n) {
         n += 1;
     }
@@ -334,8 +352,123 @@ pub fn scan_and_import_local_credentials(db: &Database, agy_path: Option<&str>) 
         }
     }
 
-    // 4. Google agy CLI presence
+    // 4. Google agy CLI presence (+ auto-create Gemini account on fresh install when signed in)
     report.agy_cli_found = google_agy_cli::locate_agy_binary(agy_path).is_some();
+    if report.agy_cli_found && !accounts.iter().any(|a| a.kind == AccountKind::Google) {
+        if let Some(agy_email) = google_agy_cli::discover_agy_display_email() {
+            if let Some(acc) = find_or_create_account(
+                db,
+                &mut accounts,
+                AccountKind::Google,
+                "google-1",
+                "Gemini",
+                None,
+            ) {
+                let _ = db.update_account_metadata(&acc.id, Some(&agy_email), None);
+                report.newly_connected.push(DiscoveredItem {
+                    account_id: acc.id,
+                    kind: AccountKind::Google,
+                    label: acc.label,
+                    source: format!("本机 Antigravity ({agy_email})"),
+                    status: "imported".into(),
+                });
+            }
+        }
+    }
+
+    // 4b. Auto-discover Gemini Web Bridge slots (/u/0..=/u/9) when cache files exist.
+    for slot in 0u8..=9 {
+        if gemini_web_bridge::slot_cache_path(slot).exists()
+            && !accounts
+                .iter()
+                .any(|a| a.kind == AccountKind::Google && a.google_browser_slot == Some(slot))
+        {
+            let next_sort = accounts.iter().map(|a| a.sort_order).max().unwrap_or(-1) + 1;
+            let label = next_natural_label(AccountKind::Google, &accounts);
+            let id = format!("google-web-{slot}");
+            let acc = AccountConfig {
+                id: id.clone(),
+                kind: AccountKind::Google,
+                label: label.clone(),
+                email: None,
+                plan_label: None,
+                enabled: true,
+                sort_order: next_sort,
+                google_browser_slot: Some(slot),
+                agy_mode: AgyMode::Auto,
+                agy_profile_dir: None,
+                enable_legacy_gemini_cli: false,
+                region: None,
+                custom_endpoint: None,
+                custom_json_path: None,
+                custom_unit: None,
+            };
+            if db.upsert_account(&acc).is_ok() {
+                accounts.push(acc);
+                report.newly_connected.push(DiscoveredItem {
+                    account_id: id,
+                    kind: AccountKind::Google,
+                    label,
+                    source: format!("Browser Bridge gemini_u{slot}.json"),
+                    status: "imported".into(),
+                });
+            }
+        }
+    }
+
+    // 4c. Meta Muse Code (~/.config/muse/auth.json or muse CLI)
+    let muse_connected = accounts
+        .iter()
+        .any(|a| a.kind == AccountKind::Muse && has_secret_for_account(a));
+    if !muse_connected {
+        let mut muse_imported = false;
+        if let Some(mpath) = secrets::default_muse_auth_path() {
+            if mpath.exists() {
+                if let Ok(tok) = secrets::read_muse_token_from_file(&mpath) {
+                    if let Some(acc) = find_or_create_account(
+                        db,
+                        &mut accounts,
+                        AccountKind::Muse,
+                        "muse-auto",
+                        "Muse",
+                        None,
+                    ) {
+                        if secrets::save_api_key_secret("muse", &acc.id, &tok).is_ok() {
+                            muse_imported = true;
+                            report.newly_connected.push(DiscoveredItem {
+                                account_id: acc.id,
+                                kind: AccountKind::Muse,
+                                label: acc.label,
+                                source: "~/.config/muse/auth.json".into(),
+                                status: "imported".into(),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        if !muse_imported
+            && muse::locate_muse_binary().is_some()
+            && !accounts.iter().any(|a| a.kind == AccountKind::Muse)
+        {
+            if let Some(acc) = find_or_create_account(
+                db,
+                &mut accounts,
+                AccountKind::Muse,
+                "muse-cli",
+                "Muse",
+                None,
+            ) {
+                report.newly_connected.push(DiscoveredItem {
+                    account_id: acc.id,
+                    kind: AccountKind::Muse,
+                    label: acc.label,
+                    source: "检测到本机 muse CLI".into(),
+                    status: "imported".into(),
+                });
+            }
+        }
+    }
 
     // 5. Grok (~/.grok/auth.json or Bridge cache grok_u0.json)
     let grok_connected = accounts
@@ -415,20 +548,26 @@ pub fn scan_and_import_local_credentials(db: &Database, agy_path: Option<&str>) 
     }
 
     // 7. Standard AI API environment variables
-    let env_mappings: [(&str, AccountKind, &str, Option<&str>); 13] = [
-        ("DEEPSEEK_API_KEY", AccountKind::DeepSeek, "DeepSeek API", None),
+    let env_mappings: [(&str, AccountKind, &str, Option<&str>); 19] = [
+        ("DEEPSEEK_API_KEY", AccountKind::DeepSeek, "DeepSeek", None),
         ("OPENROUTER_API_KEY", AccountKind::OpenRouter, "OpenRouter", None),
-        ("MOONSHOT_API_KEY", AccountKind::Moonshot, "Kimi API", Some("cn")),
-        ("KIMI_API_KEY", AccountKind::Moonshot, "Kimi Code", Some("kimi_code")),
-        ("SILICONFLOW_API_KEY", AccountKind::SiliconFlow, "SiliconFlow", Some("cn")),
-        ("ZHIPU_API_KEY", AccountKind::Zhipu, "GLM Coding", Some("cn")),
-        ("ZAI_API_KEY", AccountKind::Zhipu, "Z.ai GLM", Some("global")),
-        ("MINIMAX_API_KEY", AccountKind::MiniMax, "MiniMax Coding", Some("cn")),
-        ("OPENAI_ADMIN_KEY", AccountKind::OpenAiApi, "OpenAI Org API", None),
-        ("ANTHROPIC_ADMIN_KEY", AccountKind::AnthropicApi, "Anthropic Org API", None),
-        ("MISTRAL_API_KEY", AccountKind::Mistral, "Mistral Org API", None),
-        ("PERPLEXITY_API_KEY", AccountKind::Perplexity, "Perplexity API", None),
-        ("TOGETHER_API_KEY", AccountKind::Together, "Together AI", None),
+        ("MOONSHOT_API_KEY", AccountKind::Moonshot, "Kimi", Some("cn")),
+        ("KIMI_API_KEY", AccountKind::Moonshot, "Kimi", Some("kimi_code")),
+        ("SILICONFLOW_API_KEY", AccountKind::SiliconFlow, "硅基流动", Some("cn")),
+        ("ZHIPU_API_KEY", AccountKind::Zhipu, "智谱 GLM", Some("cn")),
+        ("ZAI_API_KEY", AccountKind::Zhipu, "智谱 GLM", Some("global")),
+        ("MINIMAX_API_KEY", AccountKind::MiniMax, "MiniMax", Some("cn")),
+        ("OPENAI_ADMIN_KEY", AccountKind::OpenAiApi, "OpenAI API", None),
+        ("ANTHROPIC_ADMIN_KEY", AccountKind::AnthropicApi, "Anthropic API", None),
+        ("MISTRAL_API_KEY", AccountKind::Mistral, "Mistral", None),
+        ("PERPLEXITY_API_KEY", AccountKind::Perplexity, "Perplexity", None),
+        ("TOGETHER_API_KEY", AccountKind::Together, "Together", None),
+        ("MUSE_TOKEN", AccountKind::Muse, "Muse", None),
+        ("META_MUSE_TOKEN", AccountKind::Muse, "Muse", None),
+        ("MANUS_SESSION_TOKEN", AccountKind::Manus, "Manus", None),
+        ("MANUS_COOKIE", AccountKind::Manus, "Manus", None),
+        ("POE_API_KEY", AccountKind::Poe, "Poe", None),
+        ("ELEVENLABS_API_KEY", AccountKind::ElevenLabs, "ElevenLabs", None),
     ];
 
     for (var, kind, default_label, region) in env_mappings {
@@ -464,6 +603,43 @@ pub fn scan_and_import_local_credentials(db: &Database, agy_path: Option<&str>) 
         }
     }
 
+    // 7b. xAI API Console (`XAI_MANAGEMENT_API_KEY` + optional `XAI_TEAM_ID`)
+    if !accounts
+        .iter()
+        .any(|a| a.kind == AccountKind::XaiApi && has_secret_for_account(a))
+    {
+        if let Ok(val) = std::env::var("XAI_MANAGEMENT_API_KEY") {
+            let tok = val.trim();
+            if !tok.is_empty() {
+                if let Some(mut acc) = find_or_create_account(
+                    db,
+                    &mut accounts,
+                    AccountKind::XaiApi,
+                    "xai-api-env",
+                    "xAI API",
+                    None,
+                ) {
+                    if let Ok(team_id) = std::env::var("XAI_TEAM_ID") {
+                        let tid = team_id.trim();
+                        if !tid.is_empty() {
+                            acc.custom_json_path = Some(tid.to_string());
+                            let _ = db.upsert_account(&acc);
+                        }
+                    }
+                    if secrets::save_api_key_secret("xai_api", &acc.id, tok).is_ok() {
+                        report.newly_connected.push(DiscoveredItem {
+                            account_id: acc.id,
+                            kind: AccountKind::XaiApi,
+                            label: acc.label,
+                            source: "环境变量 XAI_MANAGEMENT_API_KEY".into(),
+                            status: "imported".into(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
     report
 }
 
@@ -487,12 +663,39 @@ mod tests {
     }
 
     #[test]
-    fn generates_uniform_arabic_numeral_natural_labels_and_fills_gaps() {
-        let mut accounts = AccountConfig::default_accounts();
+    fn generates_uniform_natural_labels_without_number_on_first_and_fills_gaps() {
+        let mk = |id: &str, kind: AccountKind, label: &str| AccountConfig {
+            id: id.into(),
+            kind,
+            label: label.into(),
+            email: None,
+            plan_label: None,
+            enabled: true,
+            sort_order: 0,
+            google_browser_slot: None,
+            agy_mode: AgyMode::Auto,
+            agy_profile_dir: None,
+            enable_legacy_gemini_cli: false,
+            region: None,
+            custom_endpoint: None,
+            custom_json_path: None,
+            custom_unit: None,
+        };
+        let empty: Vec<AccountConfig> = Vec::new();
+        assert_eq!(next_natural_label(AccountKind::OpenAi, &empty), "ChatGPT");
+        assert_eq!(next_natural_label(AccountKind::Google, &empty), "Gemini");
+        assert_eq!(next_natural_label(AccountKind::Claude, &empty), "Claude");
+        assert_eq!(next_natural_label(AccountKind::Muse, &empty), "Muse");
+
+        let mut accounts = vec![
+            mk("g1", AccountKind::Google, "Gemini"),
+            mk("g2", AccountKind::Google, "Gemini 2"),
+            mk("g3", AccountKind::Google, "Gemini 3"),
+        ];
         assert_eq!(next_natural_label(AccountKind::Google, &accounts), "Gemini 4");
-        assert_eq!(next_natural_label(AccountKind::OpenAi, &accounts), "ChatGPT 2");
-        assert_eq!(next_natural_label(AccountKind::Claude, &accounts), "Claude 1");
         accounts.retain(|a| a.label != "Gemini 2");
         assert_eq!(next_natural_label(AccountKind::Google, &accounts), "Gemini 2");
+        accounts.retain(|a| a.label != "Gemini");
+        assert_eq!(next_natural_label(AccountKind::Google, &accounts), "Gemini");
     }
 }

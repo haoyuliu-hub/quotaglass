@@ -234,6 +234,11 @@ pub fn delete_all_secrets_for_account(account_id: &str) {
         "mistral",
         "perplexity",
         "together",
+        "muse",
+        "manus",
+        "poe",
+        "xai_api",
+        "eleven_labs",
         "custom",
     ] {
         let _ = delete_api_key_secret(tag, account_id);
@@ -477,6 +482,72 @@ pub fn read_grok_auth_token_from_file(path: &Path) -> Result<String> {
         .ok_or_else(|| anyhow!("Grok auth.json 缺少 access_token"))
 }
 
+pub fn parse_google_oauth_client_json(raw: &str) -> Result<GoogleOAuthClientConfig> {
+    let val: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| anyhow!("Google OAuth 客户端 JSON 无效: {e}"))?;
+    let node = val
+        .get("installed")
+        .or_else(|| val.get("web"))
+        .unwrap_or(&val);
+    let client_id = node
+        .get("client_id")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| anyhow!("JSON 中缺少 installed.client_id 或 client_id 字段"))?;
+    let client_secret = node
+        .get("client_secret")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| anyhow!("JSON 中缺少 installed.client_secret 或 client_secret 字段"))?;
+    Ok(GoogleOAuthClientConfig {
+        client_id: client_id.to_string(),
+        client_secret: client_secret.to_string(),
+    })
+}
+
+pub fn read_google_oauth_client_file(path: &Path) -> Result<GoogleOAuthClientConfig> {
+    let raw = std::fs::read_to_string(path).with_context(|| {
+        format!(
+            "failed to read Google OAuth client JSON at {}",
+            path.display()
+        )
+    })?;
+    parse_google_oauth_client_json(&raw)
+}
+
+pub fn default_muse_auth_path() -> Option<std::path::PathBuf> {
+    if let Ok(explicit) = std::env::var("MUSE_AUTH_PATH") {
+        let p = std::path::PathBuf::from(explicit.trim());
+        if p.exists() {
+            return Some(p);
+        }
+    }
+    dirs::home_dir().map(|h| h.join(".config").join("muse").join("auth.json"))
+}
+
+pub fn parse_muse_token_json(raw: &str) -> Result<String> {
+    let val: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| anyhow!("Muse auth.json 无效: {e}"))?;
+    val.get("providers")
+        .and_then(|p| p.get("meta"))
+        .and_then(|m| m.get("access_token"))
+        .or_else(|| val.get("access_token"))
+        .or_else(|| val.get("token"))
+        .or_else(|| val.get("api_key"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .ok_or_else(|| anyhow!("Muse auth.json 未包含内联 access_token（可改用 muse usage --json）"))
+}
+
+pub fn read_muse_token_from_file(path: &Path) -> Result<String> {
+    let raw = std::fs::read_to_string(path)?;
+    parse_muse_token_json(&raw)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -505,6 +576,17 @@ mod tests {
 
         let google = r#"{"access_token":"g_a","refresh_token":"g_r","expiry_date":1790000000000}"#;
         assert_eq!(parse_google_oauth_json(google).unwrap().expiry_unix, Some(1790000000));
+
+        let desktop_client = r#"{"installed":{"client_id":"123.apps.googleusercontent.com","client_secret":"GOCSPX-test"}}"#;
+        let parsed_dc = parse_google_oauth_client_json(desktop_client).unwrap();
+        assert_eq!(parsed_dc.client_id, "123.apps.googleusercontent.com");
+        assert_eq!(parsed_dc.client_secret, "GOCSPX-test");
+
+        let flat_client = r#"{"client_id":"456.apps.googleusercontent.com","client_secret":"GOCSPX-flat"}"#;
+        assert_eq!(parse_google_oauth_client_json(flat_client).unwrap().client_id, "456.apps.googleusercontent.com");
+
+        let muse = r#"{"providers":{"meta":{"access_token":"dca:sample_token"}}}"#;
+        assert_eq!(parse_muse_token_json(muse).unwrap(), "dca:sample_token");
     }
 
     #[test]

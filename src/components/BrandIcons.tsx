@@ -1,13 +1,17 @@
 import {
   Activity,
+  AudioLines,
   Box,
   Code2,
   Compass,
   Cpu,
   Flame,
+  Infinity as InfinityIcon,
   Layers,
+  MessageSquareMore,
   Network,
   Sparkles,
+  Terminal,
   Waves,
   Zap,
 } from 'lucide-react';
@@ -111,6 +115,16 @@ export function ProviderGlyph({ kind, size = 14 }: { kind: AccountKind; size?: n
       return <Compass size={size} strokeWidth={2.1} />;
     case 'together':
       return <Activity size={size} strokeWidth={2.1} />;
+    case 'muse':
+      return <InfinityIcon size={size} strokeWidth={2.2} />;
+    case 'manus':
+      return <Sparkles size={size} strokeWidth={2.1} />;
+    case 'poe':
+      return <MessageSquareMore size={size} strokeWidth={2.1} />;
+    case 'xai_api':
+      return <Terminal size={size} strokeWidth={2.1} />;
+    case 'eleven_labs':
+      return <AudioLines size={size} strokeWidth={2.2} />;
     case 'moonshot':
       return (
         <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">

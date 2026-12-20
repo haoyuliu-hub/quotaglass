@@ -6,6 +6,7 @@ pub mod gemini_web_bridge;
 pub mod google_agy_cli;
 pub mod google_cloudcode;
 pub mod grok;
+pub mod muse;
 pub mod openai_codex;
 
 use std::time::Duration;
@@ -15,7 +16,7 @@ pub fn build_http_client() -> reqwest::Client {
         .timeout(Duration::from_secs(15))
         .connect_timeout(Duration::from_secs(8))
         .gzip(true)
-        .user_agent("QuotaGlass/0.5.0")
+        .user_agent("QuotaGlass/0.6.0")
         .build()
         .expect("reqwest rustls client should build")
 }

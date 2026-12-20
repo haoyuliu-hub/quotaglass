@@ -49,6 +49,40 @@ pub fn slot_cache_path(slot: u8) -> PathBuf {
     bridge_data_dir().join(format!("gemini_u{slot}.json"))
 }
 
+pub fn bridge_alive_last_seen() -> Option<i64> {
+    let dir = bridge_data_dir();
+    let mut latest: Option<i64> = None;
+    if let Ok(raw) = std::fs::read_to_string(dir.join("bridge_alive.json")) {
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+            if let Some(ts) = val.get("last_seen").and_then(|v| v.as_i64()) {
+                latest = Some(latest.map_or(ts, |cur| cur.max(ts)));
+            }
+        }
+    }
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if (name.starts_with("gemini_u") || name.starts_with("grok_u")) && name.ends_with(".json")
+            {
+                if let Ok(raw) = std::fs::read_to_string(entry.path()) {
+                    if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                        if let Some(ts) = val.get("observed_at").and_then(|v| v.as_i64()) {
+                            latest = Some(latest.map_or(ts, |cur| cur.max(ts)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    latest
+}
+
+pub fn is_bridge_connected(now: i64) -> bool {
+    bridge_alive_last_seen()
+        .map(|ts| now.saturating_sub(ts) <= 24 * 60 * 60 && ts <= now + CLOCK_SKEW_SECS)
+        .unwrap_or(false)
+}
+
 pub fn read_gemini_web_slot_with_email(slot: u8) -> (ServiceQuota, Option<String>) {
     let now = now_unix();
     let path = slot_cache_path(slot);

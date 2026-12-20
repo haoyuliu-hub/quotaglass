@@ -8,7 +8,9 @@
 
   function postToken() {
     const token = window.WIZ_global_data?.SNlM0e;
-    if (token) window.postMessage({ type: TOKEN_MESSAGE, token }, '*');
+    const rawEmail = window.WIZ_global_data?.oPEP7c;
+    const email = typeof rawEmail === 'string' && rawEmail.includes('@') ? rawEmail.trim() : undefined;
+    if (token) window.postMessage({ type: TOKEN_MESSAGE, token, ...(email ? { email } : {}) }, '*');
   }
 
   postToken();

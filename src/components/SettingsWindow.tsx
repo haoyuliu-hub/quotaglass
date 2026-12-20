@@ -50,6 +50,8 @@ const ALL_KINDS: AccountKind[] = [
   'claude',
   'cursor',
   'grok',
+  'muse',
+  'manus',
   'copilot',
   'zhipu',
   'mini_max',
@@ -61,7 +63,10 @@ const ALL_KINDS: AccountKind[] = [
   'mistral',
   'perplexity',
   'together',
+  'xai_api',
+  'eleven_labs',
   'open_router',
+  'poe',
   'one_api',
   'custom',
 ];
@@ -103,6 +108,7 @@ export function SettingsWindow() {
 
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [showOAuthClient, setShowOAuthClient] = useState(false);
+  const [showBridgeGuide, setShowBridgeGuide] = useState(false);
 
   const [newCategory, setNewCategory] = useState<ProviderCategory>('subscription');
   const [pickerQuery, setPickerQuery] = useState('');
@@ -124,6 +130,13 @@ export function SettingsWindow() {
     const googles = [...dashboard.accounts]
       .filter((a) => a.config.kind === 'google')
       .sort((a, b) => a.config.sort_order - b.config.sort_order || a.config.id.localeCompare(b.config.id));
+    if (dashboard.active_agy_email) {
+      const em = dashboard.active_agy_email.trim().toLowerCase();
+      const matched = googles.find((a) => a.config.email?.trim().toLowerCase() === em);
+      if (matched) return matched.config.id;
+      const unnamed = googles.find((a) => !a.config.email && a.config.agy_mode !== 'o_auth_cloud_code');
+      return unnamed?.config.id ?? null;
+    }
     return googles[0]?.config.id ?? null;
   }, [dashboard]);
 
@@ -185,6 +198,16 @@ export function SettingsWindow() {
       void unlistenFocus.then((fn) => fn());
     };
   }, []);
+
+  // Poll bridge heartbeat every 2.5s while the 3-step guide or Bridge tab is open and waiting.
+  useEffect(() => {
+    if (!dashboard || dashboard.bridge_connected) return;
+    if (!showBridgeGuide && tab !== 'bridge') return;
+    const id = window.setInterval(() => {
+      void invoke<DashboardState>('get_dashboard_state').then(setDashboard);
+    }, 2500);
+    return () => window.clearInterval(id);
+  }, [dashboard?.bridge_connected, showBridgeGuide, tab]);
 
   const startShortAutoPoll = () => {
     if (pollTimerRef.current != null) window.clearInterval(pollTimerRef.current);
@@ -311,10 +334,42 @@ export function SettingsWindow() {
     }
   };
 
+  const handleCopyText = async (text: string, okMsg: string) => {
+    try {
+      await invoke('copy_text_to_clipboard', { text });
+      flash('ok', okMsg);
+    } catch {
+      try {
+        await navigator.clipboard.writeText(text);
+        flash('ok', okMsg);
+      } catch (e) {
+        flash('err', `复制失败：${String(e)}`);
+      }
+    }
+  };
+
   const handleOpenExtensionsPage = async () => {
     try {
       await invoke<string>('open_browser_extensions_page');
-      flash('ok', '已复制扩展路径并打开浏览器扩展页，开启开发者模式后点「加载已解压的扩展程序」并 Ctrl+V 粘贴');
+      setShowBridgeGuide(true);
+      flash('ok', '已打开 extension 文件夹并复制路径，按下方 3 步拖入 Chrome / Edge 即可');
+    } catch (e) {
+      flash('err', String(e));
+    }
+  };
+
+  const handleImportGoogleClientJson = async () => {
+    const selected = await open({
+      title: '选择 Google Cloud 下载的 Desktop OAuth JSON (client_secret_*.json)',
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    });
+    if (!selected || typeof selected !== 'string') return;
+    try {
+      const updated = await invoke<DashboardState>('import_google_oauth_client_json', {
+        filePath: selected,
+      });
+      setDashboard(updated);
+      flash('ok', '已导入 Google OAuth 客户端！现在可为任意多个 Google 账号并发独立登录');
     } catch (e) {
       flash('err', String(e));
     }
@@ -440,7 +495,12 @@ export function SettingsWindow() {
 
   const handleImportFile = async (
     accountId: string,
-    command: 'import_codex_local' | 'import_claude_local' | 'import_grok_local' | 'import_google_oauth_json',
+    command:
+      | 'import_codex_local'
+      | 'import_claude_local'
+      | 'import_grok_local'
+      | 'import_muse_local'
+      | 'import_google_oauth_json',
     pickFile: boolean,
   ) => {
     let selectedPath: string | null = null;
@@ -530,12 +590,16 @@ export function SettingsWindow() {
 
   const bridgeSteps = [
     {
-      title: '加载一次网页桥接扩展',
-      detail: '本机桥接主机已自动注册。点上方「一键打开扩展页」会自动复制目录路径，在浏览器开启开发者模式 → 加载已解压的扩展程序 → Ctrl+V 粘贴即可。',
+      title: '复制并打开 chrome://extensions',
+      detail: 'Chrome 会忽略外部命令行传来的 chrome:// 参数。点上方「复制 chrome://extensions」，粘贴到 Chrome / Edge 地址栏并回车，打开右上角「开发者模式」。',
     },
     {
-      title: '打开 Gemini / Grok 网页',
-      detail: '点击「一键打开全部网页槽位」，额度数据会自动同步到悬浮岛，无需再点扩展图标授权。',
+      title: '把自动弹出的 extension 文件夹拖进浏览器',
+      detail: '点「打开扩展文件夹」后会在资源管理器高亮选中 extension 文件夹（路径也已自动复制）；直接拖拽到扩展管理页，或点「加载已解压的扩展程序」后 Ctrl+V。',
+    },
+    {
+      title: '打开 Gemini / Grok 网页自动连通',
+      detail: '扩展加载后会在几秒内自动握手，上方状态变为绿色「扩展已连通 ✓」。再点「打开全部网页槽位」即可同时采集 /u/0、/u/1、/u/2、… 无限账号邮箱与 5h / 7d 额度。',
     },
   ];
 
@@ -745,7 +809,7 @@ export function SettingsWindow() {
                         <input
                           className="qg-input"
                           style={{ width: '100%', paddingLeft: 27, paddingTop: 5, paddingBottom: 5, fontSize: 11.5 }}
-                          placeholder="搜索 19 类协议..."
+                          placeholder="搜索 24 类协议..."
                           value={pickerQuery}
                           onChange={(e) => setPickerQuery(e.target.value)}
                         />
@@ -806,6 +870,38 @@ export function SettingsWindow() {
                 </LiquidDisclosure>
 
                 {/* Unified Inset Grouped accounts list */}
+                {dashboard.accounts.length === 0 ? (
+                  <div
+                    className="qg-inset-group"
+                    style={{
+                      padding: '32px 20px',
+                      textAlign: 'center',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: 10,
+                    }}
+                  >
+                    <div style={{ fontSize: 14, fontWeight: 620 }}>还没有配置任何账号</div>
+                    <div style={{ fontSize: 12.5, color: 'var(--text-tertiary)', maxWidth: 380, lineHeight: 1.55 }}>
+                      QuotaGlass 不再内置任何默认演示账号。点击「扫描本机」自动导入已登录的 AI 工具，或点「添加账号」从 24 类协议中自由添加。
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+                      <Button
+                        variant="filled"
+                        size="sm"
+                        className="qg-primary-btn"
+                        icon={<ScanSearch size={13.5} />}
+                        onClick={() => void handleScanLocal()}
+                      >
+                        扫描本机
+                      </Button>
+                      <Button size="sm" icon={<Plus size={13.5} />} onClick={() => setShowAddForm(true)}>
+                        手动添加账号
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
                 <div className="qg-inset-group">
                   {dashboard.accounts.map((acc, idx) => {
                     const kind = acc.config.kind;
@@ -1044,17 +1140,32 @@ export function SettingsWindow() {
                                               icon={<KeyRound size={13} />}
                                               onClick={() => void handleGoogleLogin(acc.config.id)}
                                             >
-                                              浏览器登录 Google
+                                              浏览器登录此 Google 账号
                                             </Button>
                                           ) : (
-                                            !isPrimaryGoogle && (
+                                            <>
+                                              <Button
+                                                variant={!isPrimaryGoogle ? 'filled' : undefined}
+                                                size="sm"
+                                                className={!isPrimaryGoogle ? 'qg-primary-btn' : undefined}
+                                                icon={<KeyRound size={13} />}
+                                                onClick={() => void handleImportGoogleClientJson()}
+                                              >
+                                                导入 Google client_secret.json
+                                              </Button>
                                               <Button
                                                 size="sm"
-                                                onClick={() => setShowOAuthClient(true)}
+                                                icon={<ExternalLink size={12} />}
+                                                onClick={() =>
+                                                  void handleOpenExternal(
+                                                    'https://console.cloud.google.com/apis/credentials',
+                                                    false,
+                                                  )
+                                                }
                                               >
-                                                配置独立 OAuth 客户端
+                                                获取 OAuth JSON
                                               </Button>
-                                            )
+                                            </>
                                           )}
                                           <Button
                                             size="sm"
@@ -1063,10 +1174,10 @@ export function SettingsWindow() {
                                             导入 oauth_creds.json
                                           </Button>
                                         </div>
-                                        <div style={{ fontSize: 11, color: 'var(--text-tertiary)', lineHeight: 1.45 }}>
+                                        <div style={{ fontSize: 11, color: 'var(--text-tertiary)', lineHeight: 1.5 }}>
                                           {isPrimaryGoogle
-                                            ? '若在 Antigravity 客户端中登录，应用会自动识别并显示邮箱与额度。'
-                                            : '本机 agy 仅保存 1 个主账号。监控第 2、3 个独立 Google 账号请优先用下方网页桥接（自动识别邮箱、零配置），或配置独立 OAuth / 导入 JSON。'}
+                                            ? '若在 Antigravity 客户端中登录，应用会自动按邮箱识别并同步；切换其他邮箱后会保留上一个账号的缓存。'
+                                            : '本机 agy 同一时刻仅保存 1 个登录态。想让第 2、3、N 个 Google 账号同时在线实时监控 Antigravity：只需导入 1 次 Google Cloud 桌面端 client_secret.json，即可为每个账号独立浏览器登录；或在下方用网页桥接同时监控 Gemini App / 网页端。'}
                                         </div>
                                       </>
                                     )}
@@ -1085,7 +1196,18 @@ export function SettingsWindow() {
                                   }}
                                 >
                                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                                    <span style={{ fontSize: 12.5, fontWeight: 620 }}>② Gemini 网页端额度</span>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                                      <span style={{ fontSize: 12.5, fontWeight: 620 }}>② Gemini 网页端额度</span>
+                                      <span
+                                        style={{
+                                          fontSize: 10.5,
+                                          fontWeight: 560,
+                                          color: dashboard.bridge_connected ? 'var(--quota-ok)' : 'var(--text-tertiary)',
+                                        }}
+                                      >
+                                        {dashboard.bridge_connected ? '· 扩展已连通 ✓' : '· 待加载扩展'}
+                                      </span>
+                                    </div>
                                     <select
                                       className="qg-select"
                                       style={{ padding: '2px 7px', fontSize: 11.5 }}
@@ -1122,9 +1244,37 @@ export function SettingsWindow() {
                                       icon={<Globe size={12.5} />}
                                       onClick={() => void handleOpenExtensionsPage()}
                                     >
-                                      安装网页桥接扩展
+                                      {dashboard.bridge_connected ? '打开扩展文件夹' : '安装网页桥接扩展'}
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      onClick={() =>
+                                        void handleCopyText(
+                                          'chrome://extensions',
+                                          '已复制 chrome://extensions，请粘贴到 Chrome 地址栏并开启开发者模式',
+                                        )
+                                      }
+                                    >
+                                      复制 chrome://extensions
                                     </Button>
                                   </div>
+                                  {(!dashboard.bridge_connected || showBridgeGuide) && (
+                                    <div
+                                      style={{
+                                        padding: '9px 11px',
+                                        borderRadius: 8,
+                                        background: 'var(--glass-surface)',
+                                        border: '0.5px solid var(--glass-border-subtle)',
+                                        fontSize: 11,
+                                        color: 'var(--text-secondary)',
+                                        lineHeight: 1.55,
+                                      }}
+                                    >
+                                      <div>1. 点「复制 chrome://extensions」，粘贴到浏览器地址栏并开启右上角<strong>开发者模式</strong>。</div>
+                                      <div>2. 点「安装网页桥接扩展」会弹出 <code>extension</code> 文件夹，直接拖进该浏览器页即可。</div>
+                                      <div>3. 再点「打开 /u/{acc.config.google_browser_slot ?? 0} 自动拉取」，几秒内自动握手并显示邮箱与 5h / 7d 额度。</div>
+                                    </div>
+                                  )}
                                 </div>
 
                                   <SettingToggle
@@ -1313,6 +1463,20 @@ export function SettingsWindow() {
                                   </div>
                                 )}
 
+                                {kind === 'xai_api' && (
+                                  <input
+                                    className="qg-input"
+                                    placeholder="xAI Team ID（必填，在 console.x.ai 账单页查看）"
+                                    value={acc.config.custom_json_path ?? ''}
+                                    onChange={(e) =>
+                                      void handleUpsertAccount({
+                                        ...acc.config,
+                                        custom_json_path: e.target.value.trim() || null,
+                                      })
+                                    }
+                                  />
+                                )}
+
                                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                                   <input
                                     type="password"
@@ -1321,7 +1485,13 @@ export function SettingsWindow() {
                                     placeholder={
                                       kind === 'cursor' && acc.config.region !== 'team'
                                         ? '粘贴 WorkosCursorSessionToken Cookie 值'
-                                        : `粘贴 ${meta.name} API Key 或 Token`
+                                        : kind === 'manus'
+                                          ? '粘贴 Manus session_id 或完整 Cookie'
+                                          : kind === 'muse'
+                                            ? '粘贴 Meta Muse dca: 设备码 Token'
+                                            : kind === 'xai_api'
+                                              ? '粘贴 xAI Management API Key'
+                                              : `粘贴 ${meta.name} API Key 或 Token`
                                     }
                                     value={tokenDrafts[acc.config.id] ?? ''}
                                     onChange={(e) =>
@@ -1362,6 +1532,14 @@ export function SettingsWindow() {
                                       onClick={() => void handleImportFile(acc.config.id, 'import_grok_local', false)}
                                     >
                                       导入本机凭证
+                                    </Button>
+                                  )}
+                                  {kind === 'muse' && (
+                                    <Button
+                                      size="sm"
+                                      onClick={() => void handleImportFile(acc.config.id, 'import_muse_local', false)}
+                                    >
+                                      导入本机 Muse 凭证
                                     </Button>
                                   )}
                                 </div>
@@ -1407,6 +1585,7 @@ export function SettingsWindow() {
                     );
                   })}
                 </div>
+                )}
 
                 {/* Separated Advanced section (Proximity & Similarity laws) */}
                 <div className="qg-section-label">高级</div>
@@ -1463,9 +1642,16 @@ export function SettingsWindow() {
                           onChange={(e) => setClientSecret(e.target.value)}
                         />
                       </div>
-                      <div>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                         <Button size="sm" onClick={() => void handleSaveOAuthClient()}>
                           保存客户端
+                        </Button>
+                        <Button
+                          size="sm"
+                          icon={<KeyRound size={12.5} />}
+                          onClick={() => void handleImportGoogleClientJson()}
+                        >
+                          导入 client_secret.json
                         </Button>
                       </div>
                     </div>
@@ -1685,27 +1871,43 @@ export function SettingsWindow() {
                   <span
                     style={{
                       fontSize: 12,
-                      fontWeight: 540,
-                      color: dashboard.bridge_registered ? 'var(--quota-ok)' : 'var(--text-tertiary)',
+                      fontWeight: 560,
+                      color: dashboard.bridge_connected
+                        ? 'var(--quota-ok)'
+                        : dashboard.bridge_registered
+                          ? 'var(--quota-warn)'
+                          : 'var(--text-tertiary)',
                     }}
                   >
-                    {dashboard.bridge_registered ? '已自动注册' : '待注册'}
+                    {dashboard.bridge_connected
+                      ? '扩展已连通 ✓'
+                      : dashboard.bridge_registered
+                        ? '主机已就绪 · 等待加载扩展'
+                        : '待注册'}
                   </span>
                 </div>
 
                 <div className="qg-inset-group" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: 13 }}>
                   <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.6 }}>
-                    仅用于读取 Gemini App 与 Grok 网页端数字额度，Cookie 与 Token 不离开浏览器。扩展 ID：<code>bedomcgdflemoikefopdhhggdkjcebbj</code>。
+                    仅用于读取 Gemini App (/u/0、/u/1、/u/2…) 与 Grok 网页端数字额度，Cookie 与 Token 不离开浏览器。扩展 ID：<code>bedomcgdflemoikefopdhhggdkjcebbj</code>。
                   </p>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <Button variant="filled" size="sm" className="qg-primary-btn" icon={<Globe size={13} />} onClick={() => void handleOpenExtensionsPage()}>
-                      一键打开扩展页（自动复制路径）
+                    <Button variant="filled" size="sm" className="qg-primary-btn" icon={<FolderOpen size={13} />} onClick={() => void handleOpenExtensionsPage()}>
+                      1. 打开扩展文件夹（拖入浏览器）
+                    </Button>
+                    <Button
+                      size="sm"
+                      onClick={() =>
+                        void handleCopyText(
+                          'chrome://extensions',
+                          '已复制 chrome://extensions，请粘贴到 Chrome 地址栏',
+                        )
+                      }
+                    >
+                      2. 复制 chrome://extensions
                     </Button>
                     <Button size="sm" icon={<ExternalLink size={13} />} onClick={() => void handleOpenAllWebPages()}>
-                      打开全部网页槽位
-                    </Button>
-                    <Button size="sm" icon={<FolderOpen size={13} />} onClick={() => void invoke('open_bridge_folder')}>
-                      打开扩展目录
+                      3. 打开全部网页槽位
                     </Button>
                     {!dashboard.bridge_registered && (
                       <Button size="sm" onClick={() => void handleRegisterBridge()}>
@@ -1742,9 +1944,9 @@ export function SettingsWindow() {
                   关于
                 </h1>
                 <div className="qg-inset-group" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div style={{ fontSize: 15, fontWeight: 680 }}>QuotaGlass v0.5.0</div>
+                  <div style={{ fontSize: 15, fontWeight: 680 }}>QuotaGlass v0.6.0</div>
                   <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.6 }}>
-                    Windows 11 液态玻璃多 AI 额度监控悬浮组件，支持 19 类主流 AI 协议与通用中转 / 自定义 JSON 接口，基于 Tauri 2、Rust、React 19、Motion 与 Glisse 构建，MIT 开源许可。所有凭证仅存储于 Windows 凭据管理器。
+                    Windows 11 液态玻璃多 AI 额度监控悬浮组件，支持 24 类主流 AI 协议（含 Meta Muse Code、Cue / Manus、Poe、xAI API、ElevenLabs 等）与通用中转 / 自定义 JSON 接口，基于 Tauri 2、Rust、React 19、Motion 与 Glisse 构建，MIT 开源许可。所有凭证仅存储于 Windows 凭据管理器。
                   </p>
                   <div style={{ height: '0.5px', background: 'var(--glass-border-subtle)' }} />
                   <div style={{ fontSize: 12, color: 'var(--text-tertiary)', lineHeight: 1.8 }}>

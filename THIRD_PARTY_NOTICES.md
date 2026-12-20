@@ -42,7 +42,7 @@ MIT License — Copyright (c) 2026 Joshua Wang (same MIT terms as above).
 ## 4. steipete/CodexBar
 - Repository: https://github.com/steipete/CodexBar
 - License: MIT
-- Usage: Protocol designs ported to Rust for Google Cloud Code Assist (`loadCodeAssist`, `retrieveUserQuota`), Antigravity bucket normalization, GitHub Copilot (`copilot_internal/user`), DeepSeek, OpenRouter, and Moonshot balance endpoints.
+- Usage: Protocol designs ported to Rust for Google Cloud Code Assist (`loadCodeAssist`, `retrieveUserQuota`), Antigravity bucket normalization, GitHub Copilot (`copilot_internal/user`), DeepSeek, OpenRouter, Moonshot, Meta Muse Code (`docs/muse.md`), Cue / Manus (`docs/manus.md`), Grok Build CLI (`docs/grok.md`), xAI Management API (`docs/xai.md`), and Poe (`docs/poe.md`) endpoints.
 
 MIT License — Copyright (c) 2026 Peter Steinberger (same MIT terms as above).
 

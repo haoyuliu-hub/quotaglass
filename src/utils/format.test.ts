@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type AccountKind, type AccountState, PROVIDER_META, nextNaturalAccountLabel } from '../types';
+import { detectProviderFromToken } from './keyDetect';
 import {
   accountMetricLabel,
   filterAccounts,
@@ -66,7 +67,7 @@ describe('format and multi-account helpers', () => {
     expect(filterAccounts(list, 'all', 'claude')).toHaveLength(1);
   });
 
-  it('defines metadata and filters for all 19 supported AI protocols', () => {
+  it('defines metadata and filters for all 24 supported AI protocols', () => {
     const kinds: AccountKind[] = [
       'open_ai',
       'google',
@@ -86,36 +87,57 @@ describe('format and multi-account helpers', () => {
       'mistral',
       'perplexity',
       'together',
+      'muse',
+      'manus',
+      'poe',
+      'xai_api',
+      'eleven_labs',
       'custom',
     ];
-    expect(Object.keys(PROVIDER_META)).toHaveLength(19);
+    expect(Object.keys(PROVIDER_META)).toHaveLength(24);
     for (const k of kinds) {
       expect(PROVIDER_META[k].name.length).toBeGreaterThan(0);
     }
     const list = [
-      mockAccount('cu1', 'cursor', 'Cursor Pro', 78),
-      mockAccount('zp1', 'zhipu', 'GLM Coding', 82),
+      mockAccount('cu1', 'cursor', 'Cursor', 78),
+      mockAccount('zp1', 'zhipu', '智谱 GLM', 82),
       mockAccount('gw1', 'one_api', 'New-API Gateway', 55, '$12.50'),
+      mockAccount('mu1', 'muse', 'Muse', 71),
     ];
     expect(filterAccounts(list, 'cursor', '')).toHaveLength(1);
     expect(filterAccounts(list, 'one_api', 'gateway')).toHaveLength(1);
+    expect(filterAccounts(list, 'muse', '')).toHaveLength(1);
   });
 
-  it('assigns uniform Arabic-numeral natural labels and fills deleted gaps', () => {
+  it('assigns natural labels without a number on first account and fills deleted gaps', () => {
+    expect(nextNaturalAccountLabel('google', [])).toBe('Gemini');
+    expect(nextNaturalAccountLabel('open_ai', [])).toBe('ChatGPT');
+    expect(nextNaturalAccountLabel('muse', [])).toBe('Muse');
     const accounts = [
-      mockAccount('g1', 'google', 'Gemini 1', 80),
+      mockAccount('g1', 'google', 'Gemini', 80),
       mockAccount('g2', 'google', 'Gemini 2', 60),
       mockAccount('g3', 'google', 'Gemini 3', 40),
-      mockAccount('o1', 'open_ai', 'ChatGPT 1', 86),
+      mockAccount('o1', 'open_ai', 'ChatGPT', 86),
     ];
     expect(nextNaturalAccountLabel('google', accounts)).toBe('Gemini 4');
     expect(nextNaturalAccountLabel('open_ai', accounts)).toBe('ChatGPT 2');
-    expect(nextNaturalAccountLabel('deep_seek', accounts)).toBe('DeepSeek 1');
+    expect(nextNaturalAccountLabel('deep_seek', accounts)).toBe('DeepSeek');
     const withGap = accounts.filter((a) => a.config.id !== 'g2');
     expect(nextNaturalAccountLabel('google', withGap)).toBe('Gemini 2');
-    const nine = Array.from({ length: 9 }, (_, i) =>
-      mockAccount(`g${i + 1}`, 'google', `Gemini ${i + 1}`, 50),
-    );
+    const withoutBase = accounts.filter((a) => a.config.id !== 'g1');
+    expect(nextNaturalAccountLabel('google', withoutBase)).toBe('Gemini');
+    const nine = [
+      mockAccount('g1', 'google', 'Gemini', 50),
+      ...Array.from({ length: 8 }, (_, i) =>
+        mockAccount(`g${i + 2}`, 'google', `Gemini ${i + 2}`, 50),
+      ),
+    ];
     expect(nextNaturalAccountLabel('google', nine)).toBe('Gemini 10');
+  });
+
+  it('detects new late-2026 provider tokens from quick paste', () => {
+    expect(detectProviderFromToken('dca:abc123')?.kind).toBe('muse');
+    expect(detectProviderFromToken('foo=1; session_id=xyz789')?.kind).toBe('manus');
+    expect(detectProviderFromToken('xai-mgmt-demo')?.kind).toBe('xai_api');
   });
 });

@@ -1,11 +1,11 @@
-# 安装与账号配置指南（QuotaGlass v0.4.0）
+# 安装与账号配置指南（QuotaGlass v0.6.0）
 
 ## 1. 安装
 
-- **推荐（NSIS 安装器）**：运行 `QuotaGlass_0.4.0_x64-setup.exe`（默认安装至当前用户，无需管理员权限）。
-- **MSI 安装器**：运行 `QuotaGlass_0.4.0_x64_en-US.msi`（已内置 `WebView2Loader.dll`、`ai-quota-island-bridge-host.exe` 与 `browser-bridge/`）。
+- **推荐（NSIS 安装器）**：运行 `QuotaGlass_0.6.0_x64-setup.exe`（默认安装至当前用户，无需管理员权限）。
+- **MSI 安装器**：运行 `QuotaGlass_0.6.0_x64_en-US.msi`（已内置 `WebView2Loader.dll`、`ai-quota-island-bridge-host.exe` 与 `browser-bridge/`）。
 
-> **v0.4.0 自动发现**：首次启动会自动只读扫描本机 Codex、Claude Code、Gemini OAuth、Grok、GitHub Copilot、`gh` 以及 13 个常见 AI 环境变量，并自动注册 Browser Bridge 本地通信主机。你也可以随时在设置页点击 **「扫描本机」**。
+> **v0.6.0 零预置默认账号 & 自然命名**：全新安装不会预置任何演示账号，而是只读扫描本机已登录凭证（Codex、Claude Code、Gemini OAuth、Antigravity `agy`、Grok、Muse、GitHub Copilot、`gh` 以及 19 个常见 AI 环境变量）。命名规则统一为：首个账号无编号（如 `ChatGPT`、`Gemini`、`Claude`、`Muse`），第 2 个起自动追加阿拉伯数字（如 `Gemini 2`、`Gemini 3`、`Gemini 10`）。
 - **系统要求**：Windows 10 / 11 x64（Windows 11 预装 WebView2 Runtime）。
 
 启动后，屏幕顶部会出现采用 `0kzh/glisse` 液态玻璃材质的悬浮胶囊，系统托盘同步显示当前最低额度状态环。所有账号均不设数量上限，可自由添加 1 个、4 个、10 个或更多账号。
@@ -28,23 +28,21 @@
 - **Gemini App / 网页端（独立消费端额度）**：通过可选 Browser Bridge 扩展按 `/u/{slot}` 读取独立额度，不与开发池混淆。
 - **Legacy Gemini CLI（可选）**：2026 年中面向个人消费级账号已下线，默认关闭；仅 Enterprise / Workspace 账号可在设置窗中按账号手动开启。
 
-### 3.1 OAuth / 本地 `agy` CLI 配置
+### 3.1 多账号 Antigravity / OAuth 配置
 
-- **导入凭证**：在账号卡片中点击 **「导入 oauth_creds.json」**。
-- **浏览器 PKCE 授权**：若本机已安装官方 `@google/gemini-cli`，程序会自动发现 OAuth Client；否则在设置页底部填入你的 Google Cloud Desktop OAuth Client ID 与 Secret（存入 Windows 凭据管理器）后再执行授权。
-- **本地 `agy` CLI 模式**：下拉切换至 **「仅本地 agy CLI」**，先在终端运行 `agy` 登录。
+- **单机 `agy` 自动邮箱归属**：QuotaGlass 读取 `%APPDATA%\Antigravity\app_storage.json` 中的当前登录邮箱，仅将实时读数写入匹配的 Google 账号，并在你切换邮箱后保留上一个账号的历史缓存。
+- **并发多账号独立登录（推荐 2 个及以上账号）**：在 Google 账号卡片中点击 **「导入 Google client_secret.json」**（从 Google Cloud Console 下载 Desktop OAuth 客户端 JSON，只需导入一次），即可为 `Gemini`、`Gemini 2`、`Gemini 3`……并发点击 **「浏览器登录此 Google 账号」**，独立保存至 Windows 凭据管理器。
+- **直接导入凭证**：也可在任意 Google 账号卡片中点击 **「导入 oauth_creds.json」**。
 
-### 3.2 Gemini / Grok 网页端 Browser Bridge
+### 3.2 Gemini / Grok 网页端 Browser Bridge（3 步拖入）
 
-1. 在设置页切换至 **Browser Bridge**。
-2. 点击 **「一键注册 Native Messaging 主机」**（仅写入 `HKCU`，无需管理员权限）。
-3. 点击 **「打开扩展 / 缓存文件夹」**，在 Chrome / Edge 打开 `chrome://extensions` 或 `edge://extensions` 开启开发者模式 → **加载已解压的扩展程序**，选择 `browser-bridge`（或 `%LOCALAPPDATA%\AIQuotaIsland\bridge\extension`）。
-4. 点击工具栏扩展图标一次以授予 `nativeMessaging` 权限。
-5. 打开 `https://gemini.google.com/u/0`、`/u/1`、`/u/2` 或对应 Grok 页面，扩展仅将数字额度推送至各自独立缓存文件（`gemini_u{slot}.json` / `grok_u{slot}.json`，不含 Cookie 或 Token）。
+1. 在设置页 **「网页桥接」** 或任意 Google 账号卡片中点击 **「复制 chrome://extensions」**，粘贴到 Chrome / Edge 地址栏并回车，打开右上角 **「开发者模式」**。
+2. 点击 **「安装网页桥接扩展」**（或 **「1. 打开扩展文件夹」**），资源管理器会自动弹出并高亮选中 `extension` 文件夹（路径也已自动复制）。直接将该文件夹拖入浏览器扩展管理页即可（或点「加载已解压的扩展程序」后 `Ctrl+V`）。
+3. 扩展加载后会立即与本地通信主机握手，状态自动变为绿色 **「扩展已连通 ✓」**。再点击 **「打开全部网页槽位」** 打开 `/u/0`、`/u/1`、`/u/2` 或 `grok.com`，自动采集邮箱与 5h / 7d 数字额度。
 
 > **说明**：`browser-bridge/manifest.json` 已锁定扩展 ID `bedomcgdflemoikefopdhhggdkjcebbj`，与原版 `ai-quota-deck` 扩展互不冲突。
 
-## 4. 配置其他 AI 平台（共支持 19 类协议）
+## 4. 配置其他 AI 平台（共支持 24 类协议）
 
 点击悬浮岛右上角 **`+`** 或打开 **账号与设置 → 添加账号**，可通过顶部分类选项卡（`订阅与编码` / `国产平台` / `海外账单` / `聚合与通用`）或关键词搜索快速添加任意数量账号：
 
@@ -52,7 +50,12 @@
 |---|---|---|
 | **Anthropic Claude** | 一键导入 `~/.claude/.credentials.json`（需含 `claudeAiOauth`） | 读取官方 `/api/oauth/usage` |
 | **Cursor** | 个人模式粘贴 `WorkosCursorSessionToken` Cookie；团队模式切至 `Team Admin` 填 API Key | 个人套餐 `%` + Auto/API 细分；团队返回消费（选填月预算 USD） |
-| **xAI Grok** | 导入本地凭证 / API Key，或启用 Browser Bridge | 查询 `cli-chat-proxy.grok.com` 计费余额，或桥接网页端 `grok_u{slot}.json` |
+| **xAI Grok** | 导入 `~/.grok/auth.json` / Token、`grok usage --json` CLI，或启用 Browser Bridge | 统一 SuperGrok / Grok Build / Grok Bot 周度池 |
+| **Meta Muse Code** | 导入 `~/.config/muse/auth.json`、粘贴 `dca:` Token 或安装 `muse` CLI | 5h / 周度剩余窗口百分比 |
+| **Cue / Manus** | 粘贴 `session_id` Cookie 或设置 `MANUS_SESSION_TOKEN` | 总积分、月度/周期积分与每日刷新进度 |
+| **Poe** | 填入 `POE_API_KEY` | 当前计算点数余额（`pts`） |
+| **xAI API Console** | 填写 Team ID + `XAI_MANAGEMENT_API_KEY` | API 预付余额（`$ USD`，独立于 SuperGrok） |
+| **ElevenLabs** | 填入 `xi-api-key` | 本月语音字符剩余 `%` 与重置时间 |
 | **GitHub Copilot** | 填入 GitHub Token（存入 Windows 凭据管理器） | 读取 `api.github.com/copilot_internal/user` |
 | **智谱 GLM / Z.ai** | 选择节点（`.cn` / `Global`）并填入 API Key | 5h / 周 / MCP 工具调用额度百分比 |
 | **MiniMax** | 选择节点（`.cn` / `Global`）并填入 Coding Plan API Key | 5h / 周度剩余窗口百分比 |

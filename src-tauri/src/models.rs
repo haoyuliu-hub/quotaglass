@@ -21,6 +21,11 @@ pub enum AccountKind {
     Mistral,
     Perplexity,
     Together,
+    Muse,
+    Manus,
+    Poe,
+    XaiApi,
+    ElevenLabs,
     Custom,
 }
 
@@ -45,11 +50,16 @@ impl AccountKind {
             Self::Mistral => "Mistral AI (Admin)",
             Self::Perplexity => "Perplexity API",
             Self::Together => "Together AI",
+            Self::Muse => "Meta Muse Code",
+            Self::Manus => "Cue / Manus",
+            Self::Poe => "Poe",
+            Self::XaiApi => "xAI API Console",
+            Self::ElevenLabs => "ElevenLabs",
             Self::Custom => "自定义 AI",
         }
     }
 
-    /// Clean base name used for uniform Arabic-numeral natural numbering (`ChatGPT 1`, `Gemini 2`, ...).
+    /// Clean base name used for uniform natural numbering (`ChatGPT`, `Gemini`, `Gemini 2`, ...).
     pub fn natural_base_name(&self) -> &'static str {
         match self {
             Self::OpenAi => "ChatGPT",
@@ -70,6 +80,11 @@ impl AccountKind {
             Self::Mistral => "Mistral",
             Self::Perplexity => "Perplexity",
             Self::Together => "Together",
+            Self::Muse => "Muse",
+            Self::Manus => "Manus",
+            Self::Poe => "Poe",
+            Self::XaiApi => "xAI API",
+            Self::ElevenLabs => "ElevenLabs",
             Self::Custom => "自定义 AI",
         }
     }
@@ -93,6 +108,11 @@ impl AccountKind {
             Self::Mistral => Some("mistral"),
             Self::Perplexity => Some("perplexity"),
             Self::Together => Some("together"),
+            Self::Muse => Some("muse"),
+            Self::Manus => Some("manus"),
+            Self::Poe => Some("poe"),
+            Self::XaiApi => Some("xai_api"),
+            Self::ElevenLabs => Some("eleven_labs"),
             Self::Custom => Some("custom"),
         }
     }
@@ -140,78 +160,10 @@ pub struct AccountConfig {
 }
 
 impl AccountConfig {
-    /// Clean starter configuration (users can run 1, 4, 10, or unlimited accounts across all providers).
+    /// Clean fresh-install state: zero hardcoded default accounts.
+    /// Startup auto-discovery adds only providers actually detected on this machine.
     pub fn default_accounts() -> Vec<Self> {
-        vec![
-            Self {
-                id: "openai-1".into(),
-                kind: AccountKind::OpenAi,
-                label: "ChatGPT 1".into(),
-                email: None,
-                plan_label: Some("Plus".into()),
-                enabled: true,
-                sort_order: 0,
-                google_browser_slot: None,
-                agy_mode: AgyMode::Auto,
-                agy_profile_dir: None,
-                enable_legacy_gemini_cli: false,
-                region: None,
-                custom_endpoint: None,
-                custom_json_path: None,
-                custom_unit: None,
-            },
-            Self {
-                id: "google-1".into(),
-                kind: AccountKind::Google,
-                label: "Gemini 1".into(),
-                email: None,
-                plan_label: Some("Google AI Pro".into()),
-                enabled: true,
-                sort_order: 1,
-                google_browser_slot: Some(0),
-                agy_mode: AgyMode::Auto,
-                agy_profile_dir: None,
-                enable_legacy_gemini_cli: false,
-                region: None,
-                custom_endpoint: None,
-                custom_json_path: None,
-                custom_unit: None,
-            },
-            Self {
-                id: "google-2".into(),
-                kind: AccountKind::Google,
-                label: "Gemini 2".into(),
-                email: None,
-                plan_label: Some("Google AI Pro".into()),
-                enabled: true,
-                sort_order: 2,
-                google_browser_slot: Some(1),
-                agy_mode: AgyMode::Auto,
-                agy_profile_dir: None,
-                enable_legacy_gemini_cli: false,
-                region: None,
-                custom_endpoint: None,
-                custom_json_path: None,
-                custom_unit: None,
-            },
-            Self {
-                id: "google-3".into(),
-                kind: AccountKind::Google,
-                label: "Gemini 3".into(),
-                email: None,
-                plan_label: Some("Google AI Pro".into()),
-                enabled: true,
-                sort_order: 3,
-                google_browser_slot: Some(2),
-                agy_mode: AgyMode::Auto,
-                agy_profile_dir: None,
-                enable_legacy_gemini_cli: false,
-                region: None,
-                custom_endpoint: None,
-                custom_json_path: None,
-                custom_unit: None,
-            },
-        ]
+        Vec::new()
     }
 }
 
@@ -463,12 +415,18 @@ pub struct DashboardState {
     pub last_global_refresh: Option<i64>,
     pub docked_edge: Option<DockEdge>,
     pub bridge_registered: bool,
+    #[serde(default)]
+    pub bridge_connected: bool,
+    #[serde(default)]
+    pub bridge_last_seen: Option<i64>,
     pub bridge_dir: String,
     #[serde(default)]
     pub bridge_extension_dir: String,
     pub google_oauth_client_configured: bool,
     #[serde(default)]
     pub agy_cli_detected: bool,
+    #[serde(default)]
+    pub active_agy_email: Option<String>,
 }
 
 pub fn now_unix() -> i64 {

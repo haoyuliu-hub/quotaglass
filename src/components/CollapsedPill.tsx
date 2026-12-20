@@ -161,7 +161,12 @@ export function CollapsedPill({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-          {shown.map((acc) => (
+          {ordered.length === 0 ? (
+            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
+              QuotaGlass · 点击添加
+            </span>
+          ) : (
+            shown.map((acc) => (
             <div
               key={acc.config.id}
               title={`${acc.config.label}: ${accountMetricLabel(acc)}`}
@@ -192,7 +197,8 @@ export function CollapsedPill({
                 <ProviderGlyph kind={acc.config.kind} size={9.5} />
               </span>
             </div>
-          ))}
+          ))
+          )}
           {overflow > 0 && (
             <span
               className="tabular-nums"

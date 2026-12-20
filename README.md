@@ -24,11 +24,11 @@ Built with **Tauri 2**, **Rust**, **React 19**, **Motion**, and **[Glisse](https
 | :---: | :---: | :---: |
 | ![Collapsed Pill](docs/screenshots/collapsed-dark.png) | ![Expanded Dark](docs/screenshots/expanded-dark.png) | ![Expanded Light](docs/screenshots/expanded-light.png) |
 
-| Apple HIG Inset Grouped Settings (19 AI Protocols) |
+| Apple HIG Inset Grouped Settings (24 AI Protocols) |
 | :---: |
 | ![Settings Studio](docs/screenshots/settings-accounts.png) |
 
-| Categorized Protocol Picker (Search + Smart Paste + Auto-Scan) | 1-Click Google Onboarding (No Client ID Required) |
+| Categorized Protocol Picker (24 Protocols + Smart Paste + Auto-Scan) | Multi-Account Google & Browser Bridge 3-Step Guide |
 | :---: | :---: |
 | ![Provider Picker](docs/screenshots/settings-providers.png) | ![Google Login](docs/screenshots/settings-google-login.png) |
 
@@ -39,8 +39,9 @@ Built with **Tauri 2**, **Rust**, **React 19**, **Motion**, and **[Glisse](https
 Most quota trackers hard-code a fixed list of 2–3 tools or show outdated 2025 quota splits. **QuotaGlass** reflects the **actual late-2026 subscription architecture** and scales effortlessly from **1 account to 10, 20, or more**:
 
 - **No account count limits** — add unlimited accounts per provider; the collapsed capsule prioritizes your most urgent readings with a `+N` overflow badge, while the expanded island offers provider filter tabs, instant search (`5+` accounts), and a compact density switch.
-- **Zero-friction auto-discovery & 1-click Google login (v0.4.0)** — silently scans local configs & env vars on startup (`~/.codex/auth.json`, `~/.claude/.credentials.json`, `~/.gemini/oauth_creds.json`, Copilot/gh, `agy.exe`, and 13 AI env vars); Google accounts feature a 1-click **Antigravity browser login** (no Client ID required, auto-isolated profiles for #2/#3+) and auto-registered Browser Bridge (`nativeMessaging` pre-granted); all token providers include **Smart Paste auto-detect**, **Paste & Connect**, and official **Get Key** links.
-- **19 first-class AI protocols + universal gateways** — Subscriptions & Coding (OpenAI, Google Gemini / Antigravity, Claude, Cursor, Grok, GitHub Copilot), Domestic APIs & Coding Plans (Zhipu GLM / Z.ai, MiniMax, DeepSeek, Moonshot / Kimi & Kimi Code, SiliconFlow), Enterprise Spend APIs (OpenAI / Anthropic / Mistral / Perplexity / Together), plus **OpenRouter, One-API / New-API relays, and Custom HTTPS JSON**.
+- **No hardcoded defaults & natural naming (v0.6.0)** — fresh installs start with zero fake accounts and auto-discover only what's present locally; the first account of any AI has no number (`ChatGPT`, `Gemini`, `Claude`, `Muse`), and 2nd+ append Arabic numerals (`Gemini 2`, `Gemini 3`, `Gemini 10`), filling gaps automatically.
+- **Zero-friction multi-account Google & live Browser Bridge (v0.6.0)** — email-matched `agy` ownership preserves previous accounts' cached snapshots on switch; 1-click `client_secret.json` import unlocks **unlimited concurrent Google OAuth accounts** for Antigravity; Browser Bridge now opens Explorer highlighting the `extension` folder with a persistent 3-step drag-and-drop guide and live **`扩展已连通 ✓`** heartbeat.
+- **24 first-class AI protocols + universal gateways** — Subscriptions & Coding (OpenAI, Google Gemini / Antigravity, Claude, Cursor, Grok Build/Bot, **Meta Muse Code**, **Cue / Manus**, GitHub Copilot), Domestic APIs & Coding Plans (Zhipu GLM / Z.ai, MiniMax, DeepSeek, Moonshot / Kimi & Kimi Code, SiliconFlow), Enterprise Spend & Billing APIs (OpenAI / Anthropic / Mistral / Perplexity / Together Org APIs, **xAI API Console**, **ElevenLabs**), plus **OpenRouter, Poe, One-API / New-API relays, and Custom HTTPS JSON**.
 - **Liquid Glass optics & choreography** — powered by [`0kzh/glisse`](https://github.com/0kzh/glisse) and `motion/react`: sliding `layoutId` frosted glass lens tabs, `ResizeObserver`-measured `LiquidDisclosure` drawers (`bounce: 0`), feathered optical scroll masks, rotating chevrons, unified `0.96` tactile press scale, and full `prefers-reduced-motion` support.
 - **Honest data only** — every service displays its exact provenance (`Official API`, `agy CLI`, `Browser Bridge`, `Cached`, `Auth Required`, or `Unavailable`). API-balance accounts show exact currency balances (`¥42.50`, `$17.50`) rather than invented percentages.
 - **Zero plaintext credentials** — all OAuth tokens and API keys are stored exclusively inside **Windows Credential Manager** (with automatic char-boundary chunking to bypass Windows' 2,560-byte blob limit). SQLite stores only non-secret account labels, metadata, and cached quota snapshots.
@@ -54,7 +55,12 @@ Most quota trackers hard-code a fixed list of 2–3 tools or show outdated 2025 
 | **OpenAI** | ChatGPT Plus / Pro / Team / Business & Codex | **Unified single pool** (Dec 2026 merger: ChatGPT high-reasoning / Work & Codex share one 5h + 7d allowance; Instant replies are exempt). Obsolete separate web-chat counter removed. | `GET chatgpt.com/backend-api/wham/usage` + OAuth refresh |
 | **Google** | **Antigravity** (IDE & `agy` CLI) + **Gemini App / Web** | **Antigravity** (shared IDE + `agy` CLI pool) and **Gemini App / Web** (`/u/0`, `/u/1`, ...) are **two independent pools**. Retired mid-2026 consumer *Gemini CLI* is **off by default** (opt-in toggle per Enterprise / Workspace account). | Cloud Code OAuth / official `agy usage --json` + Browser Bridge (`jSf9Qc`) |
 | **Claude** | Claude Pro / Max & Claude Code | Unified 5h session, 7d weekly, and scoped model buckets (e.g. Opus). | `GET api.anthropic.com/api/oauth/usage` (`~/.claude/.credentials.json`) |
-| **Grok** | SuperGrok / Grok Build & Web | Direct billing credits pool or Browser Bridge (`grok.com`). | `GET cli-chat-proxy.grok.com/v1/billing?format=credits` + Browser Bridge |
+| **Grok** | SuperGrok / Grok Build / Grok Bot | Unified weekly pool via direct API, `grok usage --json` CLI, or Browser Bridge (`grok.com`). | `GET cli-chat-proxy.grok.com/v1/billing?format=credits` + `grok` CLI + Bridge |
+| **Meta Muse Code** | Muse Code subscription (5h / weekly) | Official `muse usage --json` CLI or `dca:` device-code token mint endpoint. | `muse usage --json` / `POST api.meta.ai/muse-code/key` |
+| **Cue / Manus** | Available credits & daily refresh | Total, monthly, periodic credits + daily refresh progress window. | `POST api.manus.im/user.v1.UserService/GetAvailableCredits` |
+| **xAI API Console** | Prepaid team balance (`USD`) | Separate from SuperGrok / Grok Build; parses inverted signed-cent ledger. | `GET management-api.x.ai/v1/billing/teams/{id}/prepaid/balance` |
+| **ElevenLabs** | Character quota & reset date | Exact remaining `%`, character count & monthly reset timestamp. | `GET api.elevenlabs.io/v1/user/subscription` |
+| **Poe** | Compute point balance | Exact `current_point_balance` (`pts`). | `GET api.poe.com/usage/current_balance` |
 | **GitHub Copilot** | Premium interactions, Chat & Completions | Monthly cycle per seat/plan. | `GET api.github.com/copilot_internal/user` |
 | **Cursor** | Personal plan / Team spend | Plan `%` + Auto/API sub-windows; Team spend (optional budget `%`) | `GET cursor.com/api/usage-summary` / `POST api.cursor.com/teams/spend` |
 | **Zhipu GLM / Z.ai** | GLM Coding Plan (`.cn` / `z.ai`) | 5h / weekly / MCP tool call `%` | `GET open.bigmodel.cn/api/monitor/usage/quota/limit` |
@@ -120,7 +126,7 @@ Real measurements collected over a 60-second idle window (**v0.1.0 baseline**, c
 ## Quick Start
 
 ### Install (Windows 10 / 11 x64)
-Download `QuotaGlass_0.5.0_x64-setup.exe` (NSIS, per-user, no admin required) or `QuotaGlass_0.5.0_x64_en-US.msi` from [Releases](https://github.com/haoyuliu-hub/quotaglass/releases).
+Download `QuotaGlass_0.6.0_x64-setup.exe` (NSIS, per-user, no admin required) or `QuotaGlass_0.6.0_x64_en-US.msi` from [Releases](https://github.com/haoyuliu-hub/quotaglass/releases).
 
 On first launch, QuotaGlass **read-only imports** your local `~/.codex/auth.json` (if present) straight into Windows Credential Manager without modifying the source file. Add any additional OpenAI, Google, Claude, Grok, Copilot, DeepSeek, OpenRouter, Moonshot, or Custom accounts inside **Settings → 账号管理**.
 

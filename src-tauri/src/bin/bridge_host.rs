@@ -45,6 +45,23 @@ fn write_slot_file(prefix: &str, slot: u8, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+fn write_alive_heartbeat(ext_version: Option<&str>) -> Result<(), String> {
+    let dir = bridge_data_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let now = chrono::Utc::now().timestamp();
+    let payload = serde_json::json!({
+        "version": 1,
+        "last_seen": now,
+        "extension_version": ext_version,
+    });
+    let bytes = serde_json::to_vec(&payload).map_err(|e| e.to_string())?;
+    let target = dir.join("bridge_alive.json");
+    let tmp = dir.join("bridge_alive.json.tmp");
+    std::fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &target).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 fn handle_snapshot(raw: &[u8]) -> Result<(), String> {
     let probe: serde_json::Value =
         serde_json::from_slice(raw).map_err(|e| format!("bad JSON: {e}"))?;
@@ -54,6 +71,13 @@ fn handle_snapshot(raw: &[u8]) -> Result<(), String> {
         .ok_or_else(|| "missing provider".to_string())?;
 
     match provider {
+        "ping" => {
+            let ver = probe
+                .get("payload")
+                .and_then(|p| p.get("extension_version"))
+                .and_then(|v| v.as_str());
+            write_alive_heartbeat(ver)
+        }
         "gemini" => {
             let snap: BridgeSnapshotFile =
                 serde_json::from_slice(raw).map_err(|e| format!("bad gemini payload: {e}"))?;
@@ -72,7 +96,9 @@ fn handle_snapshot(raw: &[u8]) -> Result<(), String> {
                 return Err("non-finite quota ratio".into());
             }
             let serialized = serde_json::to_vec(&snap).map_err(|e| e.to_string())?;
-            write_slot_file("gemini", slot, &serialized)
+            write_slot_file("gemini", slot, &serialized)?;
+            let _ = write_alive_heartbeat(None);
+            Ok(())
         }
         "grok" => {
             let snap: GrokBridgeSnapshot =
@@ -89,7 +115,9 @@ fn handle_snapshot(raw: &[u8]) -> Result<(), String> {
                 return Err("account slot out of range".into());
             }
             let serialized = serde_json::to_vec(&snap).map_err(|e| e.to_string())?;
-            write_slot_file("grok", slot, &serialized)
+            write_slot_file("grok", slot, &serialized)?;
+            let _ = write_alive_heartbeat(None);
+            Ok(())
         }
         _ => Err("unsupported provider".into()),
     }

@@ -27,6 +27,10 @@ pub fn build_dashboard_snapshot(app: &AppHandle) -> DashboardState {
 
     let bridge_dir = gemini_web_bridge::bridge_data_dir();
     let bridge_extension_dir = bridge_dir.join("extension");
+    let now = now_unix();
+    let bridge_last_seen = gemini_web_bridge::bridge_alive_last_seen();
+    let bridge_connected = gemini_web_bridge::is_bridge_connected(now);
+    let active_agy_email = google_agy_cli::discover_agy_display_email();
     DashboardState {
         accounts,
         settings: settings.clone(),
@@ -35,10 +39,13 @@ pub fn build_dashboard_snapshot(app: &AppHandle) -> DashboardState {
         last_global_refresh,
         docked_edge: state.dock.docked_edge(),
         bridge_registered: gemini_web_bridge::is_bridge_registered(),
+        bridge_connected,
+        bridge_last_seen,
         bridge_dir: bridge_dir.to_string_lossy().into_owned(),
         bridge_extension_dir: bridge_extension_dir.to_string_lossy().into_owned(),
         google_oauth_client_configured: google_cloudcode::discover_google_oauth_client().is_some(),
         agy_cli_detected: google_agy_cli::locate_agy_binary(settings.agy_path.as_deref()).is_some(),
+        active_agy_email,
     }
 }
 
@@ -339,6 +346,34 @@ pub async fn import_grok_local(
 }
 
 #[tauri::command]
+pub async fn import_muse_local(
+    app: AppHandle,
+    account_id: String,
+    custom_path: Option<String>,
+) -> Result<DashboardState, String> {
+    let path = match custom_path.filter(|s| !s.trim().is_empty()) {
+        Some(p) => PathBuf::from(p),
+        None => secrets::default_muse_auth_path()
+            .ok_or_else(|| "未找到本机 ~/.config/muse/auth.json".to_string())?,
+    };
+    let token = secrets::read_muse_token_from_file(&path).map_err(|e| e.to_string())?;
+    secrets::save_api_key_secret("muse", &account_id, &token).map_err(|e| e.to_string())?;
+    refresh_account(app, account_id).await
+}
+
+#[tauri::command]
+pub fn import_google_oauth_client_json(
+    app: AppHandle,
+    file_path: String,
+) -> Result<DashboardState, String> {
+    let cfg = secrets::read_google_oauth_client_file(&PathBuf::from(file_path))
+        .map_err(|e| e.to_string())?;
+    secrets::save_google_oauth_client(&cfg).map_err(|e| e.to_string())?;
+    emit_dashboard(&app);
+    Ok(build_dashboard_snapshot(&app))
+}
+
+#[tauri::command]
 pub async fn import_google_oauth_json(
     app: AppHandle,
     account_id: String,
@@ -411,11 +446,20 @@ pub fn stage_and_register_bridge(app: &AppHandle) -> Result<(PathBuf, PathBuf), 
     };
 
     let staged_ext = gemini_web_bridge::bridge_data_dir().join("extension");
+    let mut source_candidates = Vec::new();
     if let Ok(res_dir) = app.path().resource_dir() {
-        let src = res_dir.join("browser-bridge");
-        if src.exists() {
+        source_candidates.push(res_dir.join("browser-bridge"));
+    }
+    source_candidates.push(exe_dir.join("browser-bridge"));
+
+    for src in source_candidates {
+        if src.join("manifest.json").exists() {
             let _ = copy_dir_recursive(&src, &staged_ext);
+            break;
         }
+    }
+    if !staged_ext.join("manifest.json").exists() {
+        return Err(format!("扩展文件缺失：未在 {} 找到 manifest.json", staged_ext.display()));
     }
 
     let manifest =
@@ -438,24 +482,35 @@ pub async fn scan_local_accounts(app: AppHandle) -> Result<DiscoveryReport, Stri
         &state.db,
         settings.agy_path.as_deref(),
     );
-    // Test live agy CLI once if present and google-1 has no OAuth credential yet.
+    // Test live agy CLI once if present and report matched Google account cleanly.
     if report.agy_cli_found {
         let agy_quota =
             google_agy_cli::fetch_via_agy_cli(settings.agy_path.as_deref(), None).await;
+        let active_email = google_agy_cli::discover_agy_display_email();
+        let all_accounts = state.db.list_accounts().unwrap_or_default();
+        let owner_id = poller::resolve_agy_owner_google_id(&all_accounts, active_email.as_deref());
+        let owner_label = owner_id
+            .as_deref()
+            .and_then(|id| all_accounts.iter().find(|a| a.id == id))
+            .map(|a| a.label.clone())
+            .unwrap_or_else(|| "Gemini".into());
         if agy_quota.status == QuotaStatus::Live {
             report.newly_connected.push(discovery::DiscoveredItem {
-                account_id: "google-1".into(),
+                account_id: owner_id.unwrap_or_else(|| "google-1".into()),
                 kind: AccountKind::Google,
-                label: "Gemini 1".into(),
-                source: "官方 agy CLI（已登录）".into(),
+                label: owner_label,
+                source: match active_email {
+                    Some(em) => format!("官方 agy CLI（{em}）"),
+                    None => "官方 agy CLI（已登录）".into(),
+                },
                 status: "imported".into(),
             });
         } else if agy_quota.status == QuotaStatus::AuthRequired {
             report.detected_hints.push(discovery::DiscoveredItem {
-                account_id: "google-1".into(),
+                account_id: owner_id.unwrap_or_else(|| "google-1".into()),
                 kind: AccountKind::Google,
                 label: "Antigravity (agy CLI)".into(),
-                source: "已检测到 agy.exe，点击「一键浏览器登录 Antigravity」即可启用".into(),
+                source: "已检测到 agy.exe，请先在 Antigravity 客户端登录或导入 Google OAuth JSON".into(),
                 status: "needs_login".into(),
             });
         }
@@ -491,59 +546,46 @@ pub fn open_external_url(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn open_browser_extensions_page(app: AppHandle) -> Result<String, String> {
-    let (_, staged_ext) = stage_and_register_bridge(&app)?;
-    let ext_str = staged_ext.to_string_lossy().into_owned();
-    let _ = std::fs::create_dir_all(&staged_ext);
-
+pub fn copy_text_to_clipboard(text: String) -> Result<(), String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Err("内容为空".into());
+    }
     #[cfg(windows)]
     {
-        // Best-effort clipboard copy via Win32 clip.exe so users can Ctrl+V instantly.
         use std::io::Write;
         use std::os::windows::process::CommandExt;
-        if let Ok(mut child) = std::process::Command::new("cmd")
+        let mut child = std::process::Command::new("cmd")
             .args(["/C", "clip"])
             .stdin(std::process::Stdio::piped())
             .creation_flags(0x0800_0000)
             .spawn()
-        {
-            if let Some(mut stdin) = child.stdin.take() {
-                let _ = stdin.write_all(ext_str.as_bytes());
-            }
-            let _ = child.wait();
+            .map_err(|e| format!("复制失败: {e}"))?;
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(trimmed.as_bytes());
         }
+        let _ = child.wait();
+    }
+    Ok(())
+}
 
-        let chrome_paths = [
-            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-        ];
-        let edge_paths = [
-            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-        ];
-        let mut launched = false;
-        for p in chrome_paths {
-            if std::path::Path::new(p).exists() {
-                let _ = std::process::Command::new(p)
-                    .arg("chrome://extensions")
-                    .spawn();
-                launched = true;
-                break;
-            }
-        }
-        if !launched {
-            for p in edge_paths {
-                if std::path::Path::new(p).exists() {
-                    let _ = std::process::Command::new(p)
-                        .arg("edge://extensions")
-                        .spawn();
-                    launched = true;
-                    break;
-                }
-            }
-        }
-        if !launched {
-            let _ = std::process::Command::new("explorer")
+#[tauri::command]
+pub fn open_browser_extensions_page(app: AppHandle) -> Result<String, String> {
+    let (_, staged_ext) = stage_and_register_bridge(&app)?;
+    let ext_str = staged_ext.to_string_lossy().into_owned();
+    let _ = copy_text_to_clipboard(ext_str.clone());
+
+    #[cfg(windows)]
+    {
+        // Chrome/Edge drop `chrome://extensions` CLI args when already running.
+        // Open Windows Explorer directly with the `extension` folder highlighted so the user
+        // can drag-and-drop it into chrome://extensions (or paste the auto-copied path).
+        let select_arg = format!("/select,{ext_str}");
+        let res = std::process::Command::new("explorer.exe")
+            .arg(select_arg)
+            .spawn();
+        if res.is_err() {
+            let _ = std::process::Command::new("explorer.exe")
                 .arg(&staged_ext)
                 .spawn();
         }
