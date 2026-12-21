@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -58,21 +59,17 @@ jobs:
 
   build-macos:
     runs-on: macos-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [aarch64-apple-darwin, x86_64-apple-darwin]
     steps:
       - uses: actions/checkout@v4
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
 
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          key: ${{ matrix.target }}
+          key: macos-universal-targets
 
       - uses: actions/setup-node@v4
         with:
@@ -83,25 +80,28 @@ jobs:
       - run: npm run build
 
       - name: Run Rust tests on native Apple Silicon runner
-        if: matrix.target == 'aarch64-apple-darwin'
         working-directory: src-tauri
         run: |
           cargo test --locked --lib
           cargo test --locked --bin ai-quota-island-bridge-host
           cargo check --locked --bins
 
-      - name: Build macOS DMG bundle (reusing built frontend dist)
-        run: npx tauri build --target ${{ matrix.target }} --bundles dmg -c src-tauri/tauri.nobuild.conf.json
+      - name: Build macOS Apple Silicon DMG (aarch64)
+        run: npx tauri build --target aarch64-apple-darwin --bundles dmg -c src-tauri/tauri.nobuild.conf.json
+
+      - name: Build macOS Intel DMG (x86_64)
+        run: npx tauri build --target x86_64-apple-darwin --bundles dmg -c src-tauri/tauri.nobuild.conf.json
 
       - name: Collect macOS artifacts
         run: |
           mkdir -p dist-release
-          cp src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg dist-release/
+          cp src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg dist-release/
+          cp src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg dist-release/
           ls -lh dist-release
 
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-${{ matrix.target }}-dist
+          name: macos-dist
           path: dist-release/*
 
   publish-release:
