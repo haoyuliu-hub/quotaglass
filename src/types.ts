@@ -47,6 +47,17 @@ export type ErrorKind =
   | 'config_required'
   | 'unknown';
 export type ThemeMode = 'system' | 'dark' | 'light';
+export type AccentPreset =
+  | 'azure'
+  | 'iris'
+  | 'mint'
+  | 'sakura'
+  | 'amber'
+  | 'emerald'
+  | 'coral'
+  | 'graphite'
+  | 'custom';
+export type GlassStyle = 'liquid' | 'frosted' | 'pure';
 
 export interface QuotaHistoryPoint {
   service_id: string;
@@ -169,6 +180,9 @@ export interface AppSettings {
   tray_only_mode?: boolean;
   history_retention_days?: number;
   pinned_account_ids?: string[];
+  accent_preset?: AccentPreset;
+  accent_color?: string;
+  glass_style?: GlassStyle;
 }
 
 export interface DiscoveredItem {

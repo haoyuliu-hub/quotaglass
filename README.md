@@ -1,18 +1,21 @@
 <div align="center">
 
+<img src="src-tauri/icons/128x128@2x.png" width="84" height="84" alt="QuotaGlass" />
+
 # QuotaGlass
 
-**A Windows 11 Liquid Glass Dynamic Island for monitoring unlimited AI subscriptions & API balances.**
+**A cross-platform (Windows & macOS) Liquid Glass Dynamic Island for monitoring unlimited AI subscriptions & API balances — with customizable palettes, smart account recommendations, and honest burn-rate forecasts.**
 
-Built with **Tauri 2**, **Rust**, **React 19**, **Motion**, and **[Glisse](https://github.com/0kzh/glisse)** (Apple iOS 26 / macOS Tahoe Liquid Glass for the web).
+Built with **Tauri 2**, **Rust**, **React 19**, **Motion**, and **[Glisse](https://github.com/0kzh/glisse)**.
 
+[![Latest Release](https://img.shields.io/github/v/release/haoyuliu-hub/quotaglass?style=flat-square&color=0a84ff)](https://github.com/haoyuliu-hub/quotaglass/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg?style=flat-square)](LICENSE)
 [![CI](https://github.com/haoyuliu-hub/quotaglass/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/haoyuliu-hub/quotaglass/actions/workflows/ci.yml)
-[![Platform](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D6?style=flat-square&logo=windows)](https://github.com/haoyuliu-hub/quotaglass/releases)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20%7C%20macOS%2012%2B-0078D6?style=flat-square)](https://github.com/haoyuliu-hub/quotaglass/releases/latest)
 [![Tauri 2](https://img.shields.io/badge/Tauri-2.x-24C8DB?style=flat-square&logo=tauri)](https://tauri.app)
 [![Rust](https://img.shields.io/badge/Rust-1.85+-000000?style=flat-square&logo=rust)](https://www.rust-lang.org)
 
-[English](README.md) · [简体中文](README.zh-CN.md)
+[English](README.md) · [简体中文](README.zh-CN.md) · [Download Latest Release](https://github.com/haoyuliu-hub/quotaglass/releases/latest) · [Full Technical Guide](docs/USER_AND_TECHNICAL_GUIDE.md)
 
 </div>
 
@@ -34,19 +37,14 @@ Built with **Tauri 2**, **Rust**, **React 19**, **Motion**, and **[Glisse](https
 
 ---
 
-## Why QuotaGlass?
+## Key Capabilities
 
-Most quota trackers hard-code a fixed list of 2–3 tools or show outdated 2025 quota splits. **QuotaGlass** reflects the **actual late-2026 subscription architecture** and scales effortlessly from **1 account to 10, 20, or more**:
-
-- **No account count limits** — add unlimited accounts per provider; the collapsed capsule prioritizes your most urgent readings with a `+N` overflow badge, while the expanded island offers provider filter tabs, instant search (`5+` accounts), and a compact density switch.
-- **1-click unlimited concurrent Google Antigravity accounts (v0.8.0)** — click **`浏览器登录 Google 账号`** on `Gemini 2`, `Gemini 3`, or `Gemini 10` with **zero `client_secret.json` or Google Cloud Console setup**. Each account runs in an isolated `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` profile whose token is stored encrypted exclusively inside Windows Credential Manager, staged into an ephemeral RAII temp dir for hidden `agy usage --json` polls (never touching your main Antigravity login).
-- **Click-to-expand & WatchOS concentric dual rings (v0.7.1)** — default click-to-expand (no accidental hover pop-ups), bulletproof expanded/collapsed Win32 dragging with `WindowEvent::Moved` post-drop snap, `Esc` / click-outside auto-collapse + Pin toggle, WatchOS-style concentric rings (**outer 5h Mint/Teal + inner weekly Emerald**) inside a dynamically sized capsule with zero redundant right `%` text, automatic cleanup of legacy unconfigured placeholders, and `0.985` zero-bleed frosted glass.
-- **No hardcoded defaults & natural naming (v0.6.0)** — fresh installs start with zero fake accounts and auto-discover only what's present locally; the first account of any AI has no number (`ChatGPT`, `Gemini`, `Claude`, `Muse`), and 2nd+ append Arabic numerals (`Gemini 2`, `Gemini 3`, `Gemini 10`), filling gaps automatically.
-- **Live Browser Bridge & optional OAuth fallback (v0.6.0)** — Browser Bridge opens Explorer highlighting the `extension` folder with a persistent 3-step drag-and-drop guide and live **`扩展已连通 ✓`** heartbeat; optional `client_secret.json` / `oauth_creds.json` imports remain tucked under `高级`.
-- **24 first-class AI protocols + universal gateways** — Subscriptions & Coding (OpenAI, Google Gemini / Antigravity, Claude, Cursor, Grok Build/Bot, **Meta Muse Code**, **Cue / Manus**, GitHub Copilot), Domestic APIs & Coding Plans (Zhipu GLM / Z.ai, MiniMax, DeepSeek, Moonshot / Kimi & Kimi Code, SiliconFlow), Enterprise Spend & Billing APIs (OpenAI / Anthropic / Mistral / Perplexity / Together Org APIs, **xAI API Console**, **ElevenLabs**), plus **OpenRouter, Poe, One-API / New-API relays, and Custom HTTPS JSON**.
-- **Liquid Glass optics & choreography** — powered by [`0kzh/glisse`](https://github.com/0kzh/glisse) and `motion/react`: sliding `layoutId` frosted glass lens tabs, `ResizeObserver`-measured `LiquidDisclosure` drawers (`bounce: 0`), feathered optical scroll masks, rotating chevrons, unified `0.96` tactile press scale, and full `prefers-reduced-motion` support.
-- **Honest data only** — every service displays its exact provenance (`Official API`, `agy CLI`, `Browser Bridge`, `Cached`, `Auth Required`, or `Unavailable`). API-balance accounts show exact currency balances (`¥42.50`, `$17.50`) rather than invented percentages.
-- **Zero plaintext credentials** — all OAuth tokens and API keys are stored exclusively inside **Windows Credential Manager** (with automatic char-boundary chunking to bypass Windows' 2,560-byte blob limit). SQLite stores only non-secret account labels, metadata, and cached quota snapshots.
+- **Dynamic Color Studio & Liquid Glass Materials** — inspired by FlClash's Material You seed-color theming: choose from **8 curated presets** (`Azure`, `Iris`, `Mint`, `Sakura`, `Amber`, `Emerald`, `Coral`, `Graphite`) or pick any custom `#RRGGBB` color with automatic dark/light contrast clamping and a live preview strip. Switch cleanly between **3 material styles** (`Liquid Flow`, `Frosted Acrylic`, `Pure Minimal`) with `45%–99%` opacity and optical rim refraction, while keeping green/amber/red quota risk colors unmistakably distinct.
+- **Smart AI Resource Assistant** — get session-aware **account recommendations** (`30 / 60 / 90 min` work blocks, separating percentage subscriptions from currency balances and demoting past-reset windows), pin favorites, inspect **24h sparklines & honest burn-rate estimates** (displayed only when ≥6 continuous samples span ≥25 minutes), and open a **one-click diagnostics drawer** with strictly redacted copy export.
+- **Unlimited Multi-Account & 1-Click Isolated Google Login** — add unlimited accounts per provider with natural naming (`ChatGPT`, `Gemini`, `Gemini 2`, ...). Sign into multiple concurrent Google Antigravity accounts with **zero `client_secret.json` setup** via isolated `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` profiles stored encrypted in Windows Credential Manager (never touching your primary Antigravity login).
+- **Unified WatchOS Dual-Ring Risk Engine** — concentric dual rings (`outer 5h` + `inner weekly`), pill sorting, tray icon, and notifications all share one consistent risk assessment (`assess_account_risk` / `extractAccountRings`). Handles 3rd+ windows (e.g. `24h`), excludes past-reset stale windows, and isolates model-only exhaustion (`scoped_model_exhausted`).
+- **24+ First-Class AI Protocols & Universal Gateways** — Subscriptions & Coding Plans (OpenAI, Google Gemini / Antigravity, Claude, Cursor, Grok Build/Bot, Meta Muse Code, Cue / Manus, GitHub Copilot), Domestic APIs (Zhipu GLM / Z.ai, MiniMax, DeepSeek, Moonshot / Kimi & Kimi Code, SiliconFlow), Enterprise Billing APIs (OpenAI / Anthropic / Mistral / Perplexity / Together Org APIs, xAI API Console, ElevenLabs), plus OpenRouter, Poe, One-API / New-API relays, and Custom HTTPS JSON.
+- **Privacy-First & Windows-Native Ergonomics** — built-in **Privacy Demo Mode** (masks emails, balances, and custom labels across pill, island, tray, notifications, and diagnostics), **Pause Polling**, **Tray Window Rescue** for multi-monitor DPI setups, click-through (`WS_EX_TRANSPARENT`), fullscreen auto-hide, **in-app Page Guide**, zero telemetry, and zero plaintext credentials.
 
 ---
 
@@ -55,7 +53,7 @@ Most quota trackers hard-code a fixed list of 2–3 tools or show outdated 2025 
 | Provider | What QuotaGlass Tracks | Shared vs Independent Pool Reality | Data Source |
 |---|---|---|---|
 | **OpenAI** | ChatGPT Plus / Pro / Team / Business & Codex | **Unified single pool** (Dec 2026 merger: ChatGPT high-reasoning / Work & Codex share one 5h + 7d allowance; Instant replies are exempt). Obsolete separate web-chat counter removed. | `GET chatgpt.com/backend-api/wham/usage` + OAuth refresh |
-| **Google** | **Antigravity** (IDE & `agy` CLI) + **Gemini App / Web** | **Antigravity** (shared IDE + `agy` CLI pool) and **Gemini App / Web** (`/u/0`, `/u/1`, ...) are **two independent pools**. Retired mid-2026 consumer *Gemini CLI* is **off by default** (opt-in toggle per Enterprise / Workspace account). | Cloud Code OAuth / official `agy usage --json` + Browser Bridge (`jSf9Qc`) |
+| **Google** | **Antigravity** (IDE & `agy` CLI) + **Gemini App / Web** | **Antigravity** (shared IDE + `agy` CLI pool) and **Gemini App / Web** (`/u/0`–`/u/15`) are **two independent pools**. Retired mid-2026 consumer *Gemini CLI* is **off by default** (opt-in toggle per Enterprise / Workspace account). | Cloud Code OAuth / official `agy usage --json` + Browser Bridge (`jSf9Qc`) |
 | **Claude** | Claude Pro / Max & Claude Code | Unified 5h session, 7d weekly, and scoped model buckets (e.g. Opus). | `GET api.anthropic.com/api/oauth/usage` (`~/.claude/.credentials.json`) |
 | **Grok** | SuperGrok / Grok Build / Grok Bot | Unified weekly pool via direct API, `grok usage --json` CLI, or single-session Browser Bridge (`grok.com`, slot 0). | `GET cli-chat-proxy.grok.com/v1/billing?format=credits` + `grok` CLI + Bridge |
 | **Meta Muse Code** | Muse Code subscription (5h / weekly) | Official `muse usage --json` CLI or `dca:` device-code token mint endpoint. | `muse usage --json` / `POST api.meta.ai/muse-code/key` |
@@ -75,7 +73,7 @@ Most quota trackers hard-code a fixed list of 2–3 tools or show outdated 2025 
 | **One-API / New-API Gateway** | Universal OpenAI-compatible relays (VoAPI, AIHubMix, LiteLLM) | Remaining `$` & `%` (fallback `/api/user/self`) | `{base}/v1/dashboard/billing/*` |
 | **Custom AI** | Any HTTPS JSON endpoint | Extracts numeric balance or `%` via JSON dot-path (e.g. `data.balance`). | Bearer token + user-defined HTTPS URL |
 
-> Detailed technical notes & limitations live in [`docs/QUOTA_API_MATRIX.md`](docs/QUOTA_API_MATRIX.md).
+> Detailed technical notes & limitations live in [`docs/QUOTA_API_MATRIX.md`](docs/QUOTA_API_MATRIX.md) and [`docs/USER_AND_TECHNICAL_GUIDE.md`](docs/USER_AND_TECHNICAL_GUIDE.md).
 
 ---
 
@@ -83,37 +81,34 @@ Most quota trackers hard-code a fixed list of 2–3 tools or show outdated 2025 
 
 ```mermaid
 flowchart LR
-  UI["React 19 + Glisse Liquid Glass\n(Collapsed Pill / Expanded Island / Lazy Settings)"]
-  IPC["Tauri 2 IPC Commands & Events"]
-  Poller["Tokio Concurrent Poller\n(Staggered jitter + Retry/Offline fallback)"]
-  Creds["Windows Credential Manager\n(Chunked keyring secrets)"]
-  DB["SQLite (WAL)\n(Accounts, snapshots, history, dedup)"]
-  Bridge["Optional Chromium Browser Bridge\n(Native Messaging: Gemini /u/N & Grok)"]
-  APIs["Official Provider APIs & agy CLI"]
+  subgraph UI["React 19 + Glisse + Dynamic Theme Engine"]
+    Pill["Collapsed Pill"]
+    Island["Expanded Island\n(Recommend / Sparklines / Diagnostics)"]
+    Settings["Lazy Settings Studio\n(Accounts / Appearance / Guide)"]
+  end
+
+  IPC["Tauri 2 IPC (38 Commands & Events)"]
+  Coord["RefreshCoordinator\n(Mutex + watch single-flight\nkind-first semaphores · 120ms flush)"]
+  Login["LoginOpCoordinator\n(Uncommitted login guard)"]
+  Creds["Windows Credential Manager\n(Chunked encrypted secrets)"]
+  DB["SQLite (WAL)\n(6 tables · history index · dedup)"]
+  Bridge["Optional Chromium Browser Bridge\n(Native Messaging: Gemini /u/0-15 & Grok)"]
+  APIs["24+ Official APIs & Isolated agy CLI"]
 
   UI <--> IPC
-  IPC <--> Poller
-  Poller --> Creds
-  Poller --> DB
-  Poller --> APIs
-  Bridge --> Poller
+  IPC <--> Coord
+  IPC <--> Login
+  Coord --> Creds
+  Coord --> DB
+  Coord --> APIs
+  Bridge --> Coord
 ```
-
----
-
-## System Integration & Features
-
-- **Edge docking & multi-monitor DPI** — snaps cleanly to left, right, top, or bottom edges across 100%–250% DPI displays; collapses to a vertical micro-pill on left/right edges and expands inward without clipping.
-- **Click-through & fullscreen auto-hide** — toggle `WS_EX_TRANSPARENT` click-through from the system tray; automatically hides during D3D fullscreen apps/games and presentations.
-- **Lazy settings window** — created asynchronously off the GUI thread only when opened, saving ~83 MB of idle WebView2 RAM.
-- **Smart Windows notifications** — configurable low-quota warning/critical thresholds and reset-recovery toasts (deduplicated per reset window).
-- **Autostart & offline cache** — launch silently on Windows login; serve last SQLite snapshot when offline or rate-limited.
 
 ---
 
 ## Measured Performance (Windows 11 x64, 150% DPI)
 
-Real measurements collected over a 60-second idle window (**v0.1.0 baseline**, collapsed capsule, settings closed, 32 logical CPUs) — see [`docs/PERFORMANCE_REPORT.md`](docs/PERFORMANCE_REPORT.md):
+Real measurements collected over a 60-second idle window (**v0.1.0 baseline**, collapsed capsule, settings closed, 32 logical CPUs) — see [`docs/PERFORMANCE_REPORT.md`](docs/PERFORMANCE_REPORT.md). Re-measurement on the v0.9.x hardening branch is planned as noted in [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md):
 
 | Metric | Rust Core (`QuotaGlass.exe`) | Full Process Tree (incl. WebView2) |
 |---|---:|---:|
@@ -127,39 +122,54 @@ Real measurements collected over a 60-second idle window (**v0.1.0 baseline**, c
 
 ## Quick Start
 
-### Install (Windows 10 / 11 x64)
-Download `QuotaGlass_0.8.0_x64-setup.exe` (NSIS, per-user, no admin required) or `QuotaGlass_0.8.0_x64_en-US.msi` from [Releases](https://github.com/haoyuliu-hub/quotaglass/releases).
+### Install (Windows 10 / 11 x64 & macOS 12+)
+Download from [GitHub Releases](https://github.com/haoyuliu-hub/quotaglass/releases/latest) and verify against `SHA256SUMS.txt`:
+- **Windows x64**: `QuotaGlass_*_x64-setup.exe` (NSIS, per-user, no admin required) or `QuotaGlass_*_x64_en-US.msi`.
+- **macOS 12+ (Apple Silicon & Intel)**: `QuotaGlass_*_aarch64.dmg` or `QuotaGlass_*_x64.dmg` (uses macOS Keychain, Finder reveal, `pbcopy`, and Chromium Native Messaging under `~/Library/Application Support/`). Because releases are unsigned, run `xattr -cr /Applications/QuotaGlass.app` if Gatekeeper warns on first open.
 
-On first launch, QuotaGlass **read-only imports** your local `~/.codex/auth.json` (if present) straight into Windows Credential Manager without modifying the source file. Add any additional OpenAI, Google, Claude, Grok, Copilot, DeepSeek, OpenRouter, Moonshot, or Custom accounts inside **Settings → 账号管理**.
+On first launch, QuotaGlass **read-only discovers** existing local sessions straight into Windows Credential Manager / macOS Keychain without modifying source files. Add additional accounts anytime in **Settings → 账号**, customize colors in **Settings → 外观**, or browse the built-in **Settings → 使用说明** guide.
 
 ### Build from Source
 
 Prerequisites: Node.js 20+, Rust stable (`x86_64-pc-windows-gnu` or `msvc`), WebView2 Runtime.
 
 ```powershell
-npm.cmd install
-npm.cmd run build
+npm.cmd ci
+npm.cmd audit
 npm.cmd test
+npm.cmd run build
 
-cd src-tauri
-# Note: when building with MinGW-w64 from a path containing spaces, use a space-free CARGO_TARGET_DIR:
+# When building with MinGW-w64 from a path containing spaces, use a space-free CARGO_TARGET_DIR:
 $env:CARGO_TARGET_DIR = "$env:LOCALAPPDATA\quotaglass-target"
-cargo test --lib
-cargo run --bin probe-verify
+Push-Location src-tauri
+cargo test --locked --lib
+cargo test --locked --bin ai-quota-island-bridge-host
+cargo check --locked --bins
+Pop-Location
 
-cd ..
-npx.cmd tauri build --bundles nsis,msi
+npx.cmd tauri build --bundles nsis,msi -c src-tauri/tauri.nobuild.conf.json
 ```
+
+---
+
+## Documentation
+
+- **[Complete Page & Technical Guide (ZH)](docs/USER_AND_TECHNICAL_GUIDE.md)** — UI anatomy, algorithms, concurrency guards, SQLite schema & all 38 IPC commands
+- [Setup & Account Configuration Guide](docs/SETUP_GUIDE.md)
+- [Quota API Support Matrix](docs/QUOTA_API_MATRIX.md)
+- [Known Issues & Roadmap](docs/KNOWN_ISSUES.md)
+- [Performance Report](docs/PERFORMANCE_REPORT.md) · [Open-Source Research](docs/OPEN_SOURCE_RESEARCH.md)
+- [Changelog](CHANGELOG.md) · [Third-Party Notices](THIRD_PARTY_NOTICES.md)
 
 ---
 
 ## Security & Privacy
 
 - Zero telemetry, zero analytics, zero cloud sync.
-- Secrets never touch SQLite, JSON configs, logs, or Browser Bridge caches.
+- Secrets never touch SQLite, JSON configs, logs, diagnostic exports, or Browser Bridge caches.
 - Read-only imports never mutate `~/.codex/auth.json`, `~/.claude/.credentials.json`, or `~/.grok/auth.json`.
 - No scraping of undocumented local IDE process command lines or CSRF tokens.
-- See [`SECURITY.md`](SECURITY.md) for vulnerability reporting, [`CONTRIBUTING.md`](CONTRIBUTING.md) for contribution guidelines, and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) for community standards.
+- See [`SECURITY.md`](SECURITY.md), [`CONTRIBUTING.md`](CONTRIBUTING.md), and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
 
 ---
 
@@ -168,6 +178,7 @@ npx.cmd tauri build --bundles nsis,msi
 Released under the [MIT License](LICENSE). Full upstream copyrights are preserved in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md):
 
 - [`0kzh/glisse`](https://github.com/0kzh/glisse) (MIT) — Apple Liquid Glass components for React
+- [`chen08209/FlClash`](https://github.com/chen08209/FlClash) — Dynamic seed-color & Liquid Glass theming inspiration
 - [`SeptYagu/codex-usage-overlay`](https://github.com/SeptYagu/codex-usage-overlay) (MIT) — Windows multi-monitor edge docking & `agy` CLI patterns
 - [`JoshuaWang2211/ai-quota-deck`](https://github.com/JoshuaWang2211/ai-quota-deck) (MIT) — OpenAI/Claude/Grok clients & Chromium Browser Bridge design
 - [`steipete/CodexBar`](https://github.com/steipete/CodexBar) (MIT) — Google Cloud Code / Antigravity / Copilot / balance protocol designs

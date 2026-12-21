@@ -1,5 +1,6 @@
 use crate::models::DockEdge;
 use crate::window::geometry::{detect_snap_edge, docked_pill_origin, expanded_panel_origin, PhysicalRect};
+#[cfg(windows)]
 use crate::window::win32;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -99,6 +100,39 @@ fn apply_bounds(window: &WebviewWindow, hwnd: Option<isize>, x: i32, y: i32, w: 
     let _ = window.set_position(Position::Physical(PhysicalPosition::new(x, y)));
 }
 
+fn work_area_for_window(window: &WebviewWindow, hwnd: Option<isize>) -> PhysicalRect {
+    #[cfg(windows)]
+    {
+        if let Some(hw) = hwnd {
+            if let Some(area) = win32::monitor_work_area_for_hwnd(hw) {
+                return area;
+            }
+        }
+    }
+    let _ = hwnd;
+    if let Some(m) = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten())
+    {
+        let area = m.work_area();
+        return PhysicalRect {
+            x: area.position.x,
+            y: area.position.y,
+            width: area.size.width as i32,
+            height: area.size.height as i32,
+        };
+    }
+    let scale = window.scale_factor().unwrap_or(1.0);
+    PhysicalRect {
+        x: 0,
+        y: 0,
+        width: (1920.0 * scale) as i32,
+        height: (1040.0 * scale) as i32,
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct DockManager {
     inner: Arc<Mutex<DockState>>,
@@ -156,13 +190,12 @@ impl DockManager {
             .ok()
             .flatten()
             .map(|m| {
-                let p = m.position();
-                let sz = m.size();
+                let area = m.work_area();
                 PhysicalRect {
-                    x: p.x,
-                    y: p.y,
-                    width: sz.width as i32,
-                    height: sz.height as i32,
+                    x: area.position.x,
+                    y: area.position.y,
+                    width: area.size.width as i32,
+                    height: area.size.height as i32,
                 }
             })
             .unwrap_or(PhysicalRect {
@@ -220,6 +253,17 @@ impl DockManager {
         }
     }
 
+    pub fn apply_click_through(window: &WebviewWindow, enabled: bool) {
+        #[cfg(windows)]
+        {
+            if let Some(hwnd) = Self::get_hwnd(window) {
+                win32::set_click_through(hwnd, enabled);
+                return;
+            }
+        }
+        let _ = window.set_ignore_cursor_events(enabled);
+    }
+
     fn current_pill_logical(&self, edge: Option<DockEdge>) -> (f64, f64) {
         let s = self.inner.lock().unwrap();
         pill_dimensions_for_accounts(
@@ -246,35 +290,32 @@ impl DockManager {
             s.pill_click_through = click_through;
             s.pill_is_offline = is_offline;
         }
-        if let Some(hwnd) = Self::get_hwnd(&window) {
-            win32::apply_tool_window_style(hwnd);
-            let scale = window.scale_factor().unwrap_or(1.0);
-            let work = win32::monitor_work_area_for_hwnd(hwnd).unwrap_or(PhysicalRect {
-                x: 0,
-                y: 0,
-                width: (1920.0 * scale) as i32,
-                height: (1040.0 * scale) as i32,
-            });
-            let init_edge = saved.and_then(|s| s.2).or(Some(DockEdge::Top));
-            let (lw, lh) = pill_dimensions_for_accounts(init_edge, account_count, click_through, is_offline);
-            let (pw, ph) = ((lw * scale).round() as i32, (lh * scale).round() as i32);
-            let inset = (EDGE_INSET_LOGICAL * scale).round() as i32;
-            let (x, y, edge) = match saved {
-                Some((sx, sy, edge)) => {
-                    let cx = sx.clamp(work.x, (work.right() - pw).max(work.x));
-                    let cy = sy.clamp(work.y, (work.bottom() - ph).max(work.y));
-                    (cx, cy, edge)
-                }
-                None => (work.x + (work.width - pw) / 2, work.y + inset + 6, Some(DockEdge::Top)),
-            };
-            self.mark_programmatic_move();
-            apply_bounds(&window, Some(hwnd), x, y, pw, ph);
-            if let Ok(mut s) = self.inner.lock() {
-                s.docked_edge = edge;
-                s.anchor_center = Some((x + pw / 2, y + ph / 2));
-            }
-            let _ = app.emit("dock-edge-changed", edge);
+        let hwnd = Self::get_hwnd(&window);
+        #[cfg(windows)]
+        if let Some(hw) = hwnd {
+            win32::apply_tool_window_style(hw);
         }
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let work = work_area_for_window(&window, hwnd);
+        let init_edge = saved.and_then(|s| s.2).or(Some(DockEdge::Top));
+        let (lw, lh) = pill_dimensions_for_accounts(init_edge, account_count, click_through, is_offline);
+        let (pw, ph) = ((lw * scale).round() as i32, (lh * scale).round() as i32);
+        let inset = (EDGE_INSET_LOGICAL * scale).round() as i32;
+        let (x, y, edge) = match saved {
+            Some((sx, sy, edge)) => {
+                let cx = sx.clamp(work.x, (work.right() - pw).max(work.x));
+                let cy = sy.clamp(work.y, (work.bottom() - ph).max(work.y));
+                (cx, cy, edge)
+            }
+            None => (work.x + (work.width - pw) / 2, work.y + inset + 6, Some(DockEdge::Top)),
+        };
+        self.mark_programmatic_move();
+        apply_bounds(&window, hwnd, x, y, pw, ph);
+        if let Ok(mut s) = self.inner.lock() {
+            s.docked_edge = edge;
+            s.anchor_center = Some((x + pw / 2, y + ph / 2));
+        }
+        let _ = app.emit("dock-edge-changed", edge);
     }
 
     pub fn sync_pill_size(
@@ -302,14 +343,7 @@ impl DockManager {
         };
         let scale = window.scale_factor().unwrap_or(1.0);
         let hwnd = Self::get_hwnd(&window);
-        let work = hwnd
-            .and_then(win32::monitor_work_area_for_hwnd)
-            .unwrap_or(PhysicalRect {
-                x: 0,
-                y: 0,
-                width: (1920.0 * scale) as i32,
-                height: (1040.0 * scale) as i32,
-            });
+        let work = work_area_for_window(&window, hwnd);
         let (lw, lh) = pill_dimensions_for_accounts(edge, account_count, click_through, is_offline);
         let (pw, ph) = ((lw * scale).round() as i32, (lh * scale).round() as i32);
         let inset = (EDGE_INSET_LOGICAL * scale).round() as i32;
@@ -343,14 +377,7 @@ impl DockManager {
         };
         let scale = window.scale_factor().unwrap_or(1.0);
         let hwnd = Self::get_hwnd(&window);
-        let work = hwnd
-            .and_then(win32::monitor_work_area_for_hwnd)
-            .unwrap_or(PhysicalRect {
-                x: 0,
-                y: 0,
-                width: (1920.0 * scale) as i32,
-                height: (1040.0 * scale) as i32,
-            });
+        let work = work_area_for_window(&window, hwnd);
 
         let cur_pos = window.outer_position().unwrap_or(PhysicalPosition::new(work.x + 100, work.y + 20));
         let cur_size = window.outer_size().unwrap_or(PhysicalSize::new(PILL_HORIZONTAL_DEFAULT_W as u32, PILL_HORIZONTAL_H as u32));
@@ -403,9 +430,9 @@ impl DockManager {
         edge_docking_enabled: bool,
     ) -> Option<(i32, i32, Option<DockEdge>)> {
         let window = app.get_webview_window("island")?;
-        let hwnd = Self::get_hwnd(&window)?;
+        let hwnd = Self::get_hwnd(&window);
         let scale = window.scale_factor().unwrap_or(1.0);
-        let work = win32::monitor_work_area_for_hwnd(hwnd)?;
+        let work = work_area_for_window(&window, hwnd);
         let pos = window.outer_position().ok()?;
         let sz = window.outer_size().ok()?;
         let win_rect = PhysicalRect {
@@ -460,7 +487,7 @@ impl DockManager {
             || (final_h - win_rect.height).abs() > 0
         {
             self.mark_programmatic_move();
-            apply_bounds(&window, Some(hwnd), final_x, final_y, final_w, final_h);
+            apply_bounds(&window, hwnd, final_x, final_y, final_w, final_h);
         }
 
         // Compute collapsed-equivalent anchor so collapsing from an expanded drag never teleports 305px down.
@@ -500,23 +527,30 @@ impl DockManager {
     }
 
     pub fn update_fullscreen_visibility(&self, app: &AppHandle, auto_hide_enabled: bool) {
-        let Some(window) = app.get_webview_window("island") else {
-            return;
-        };
-        let Some(hwnd) = Self::get_hwnd(&window) else {
-            return;
-        };
-        let should_hide = auto_hide_enabled && win32::is_fullscreen_app_active(hwnd);
-        let mut s = self.inner.lock().unwrap();
-        if s.manually_hidden {
-            return;
+        #[cfg(windows)]
+        {
+            let Some(window) = app.get_webview_window("island") else {
+                return;
+            };
+            let Some(hwnd) = Self::get_hwnd(&window) else {
+                return;
+            };
+            let should_hide = auto_hide_enabled && win32::is_fullscreen_app_active(hwnd);
+            let mut s = self.inner.lock().unwrap();
+            if s.manually_hidden {
+                return;
+            }
+            if should_hide && !s.hidden_by_fullscreen {
+                s.hidden_by_fullscreen = true;
+                let _ = window.hide();
+            } else if !should_hide && s.hidden_by_fullscreen {
+                s.hidden_by_fullscreen = false;
+                let _ = window.show();
+            }
         }
-        if should_hide && !s.hidden_by_fullscreen {
-            s.hidden_by_fullscreen = true;
-            let _ = window.hide();
-        } else if !should_hide && s.hidden_by_fullscreen {
-            s.hidden_by_fullscreen = false;
-            let _ = window.show();
+        #[cfg(not(windows))]
+        {
+            let _ = (app, auto_hide_enabled);
         }
     }
 }

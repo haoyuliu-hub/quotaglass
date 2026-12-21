@@ -22,16 +22,34 @@ pub fn locate_muse_binary() -> Option<PathBuf> {
     let mut candidates = Vec::new();
     if let Some(path_var) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&path_var) {
-            candidates.push(dir.join("muse.exe"));
-            candidates.push(dir.join("muse.cmd"));
+            #[cfg(windows)]
+            {
+                candidates.push(dir.join("muse.exe"));
+                candidates.push(dir.join("muse.cmd"));
+            }
+            #[cfg(not(windows))]
+            {
+                candidates.push(dir.join("muse"));
+            }
         }
     }
-    if let Some(home) = dirs::home_dir() {
-        candidates.push(home.join(".local/bin/muse.exe"));
-        candidates.push(home.join(".local/bin/muse.cmd"));
+    #[cfg(windows)]
+    {
+        if let Some(home) = dirs::home_dir() {
+            candidates.push(home.join(".local/bin/muse.exe"));
+            candidates.push(home.join(".local/bin/muse.cmd"));
+        }
+        if let Some(local) = dirs::data_local_dir() {
+            candidates.push(local.join("Microsoft/WinGet/Links/muse.exe"));
+        }
     }
-    if let Some(local) = dirs::data_local_dir() {
-        candidates.push(local.join("Microsoft/WinGet/Links/muse.exe"));
+    #[cfg(not(windows))]
+    {
+        candidates.push(PathBuf::from("/opt/homebrew/bin/muse"));
+        candidates.push(PathBuf::from("/usr/local/bin/muse"));
+        if let Some(home) = dirs::home_dir() {
+            candidates.push(home.join(".local/bin/muse"));
+        }
     }
     candidates.into_iter().find(|p| p.exists())
 }

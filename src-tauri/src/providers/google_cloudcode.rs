@@ -79,6 +79,17 @@ fn discover_from_installed_gemini_cli() -> Option<GoogleOAuthClientConfig> {
             candidates.push(local.join(sub));
         }
     }
+    #[cfg(unix)]
+    {
+        for base in [
+            "/opt/homebrew/lib/node_modules/@google",
+            "/usr/local/lib/node_modules/@google",
+        ] {
+            let b = std::path::Path::new(base);
+            candidates.push(b.join("gemini-cli-core/dist/src/code_assist/oauth2.js"));
+            candidates.push(b.join("gemini-cli/node_modules/@google/gemini-cli-core/dist/src/code_assist/oauth2.js"));
+        }
+    }
     for path in candidates {
         if let Ok(content) = std::fs::read_to_string(&path) {
             if let Some(cfg) = extract_oauth_client_from_js(&content) {

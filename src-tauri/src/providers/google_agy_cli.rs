@@ -569,33 +569,69 @@ pub fn locate_agy_binary(configured: Option<&str>) -> Option<PathBuf> {
     let mut candidates = Vec::new();
     if let Some(path_var) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&path_var) {
-            candidates.push(dir.join("agy.exe"));
-            candidates.push(dir.join("agy.cmd"));
+            #[cfg(windows)]
+            {
+                candidates.push(dir.join("agy.exe"));
+                candidates.push(dir.join("agy.cmd"));
+            }
+            #[cfg(not(windows))]
+            {
+                candidates.push(dir.join("agy"));
+            }
         }
     }
-    if let Some(local) = dirs::data_local_dir() {
-        candidates.push(local.join("Microsoft/WinGet/Links/agy.exe"));
-        candidates.push(local.join("Programs/Antigravity/bin/agy.exe"));
-        candidates.push(local.join("Programs/Antigravity/bin/agy.cmd"));
+    #[cfg(windows)]
+    {
+        if let Some(local) = dirs::data_local_dir() {
+            candidates.push(local.join("Microsoft/WinGet/Links/agy.exe"));
+            candidates.push(local.join("Programs/Antigravity/bin/agy.exe"));
+            candidates.push(local.join("Programs/Antigravity/bin/agy.cmd"));
+        }
+        if let Some(home) = dirs::home_dir() {
+            candidates.push(home.join(".local/bin/agy.exe"));
+            candidates.push(home.join(".local/bin/agy.cmd"));
+        }
     }
-    if let Some(home) = dirs::home_dir() {
-        candidates.push(home.join(".local/bin/agy.exe"));
-        candidates.push(home.join(".local/bin/agy.cmd"));
+    #[cfg(not(windows))]
+    {
+        candidates.push(PathBuf::from("/opt/homebrew/bin/agy"));
+        candidates.push(PathBuf::from("/usr/local/bin/agy"));
+        if let Some(home) = dirs::home_dir() {
+            candidates.push(home.join(".local/bin/agy"));
+        }
+        candidates.push(PathBuf::from(
+            "/Applications/Antigravity.app/Contents/Resources/app/bin/agy",
+        ));
     }
     candidates.into_iter().find(|p| p.exists())
 }
 
 pub fn discover_agy_display_email() -> Option<String> {
-    let app_storage = dirs::config_dir()?
-        .join("Antigravity")
-        .join("app_storage.json");
-    let raw = std::fs::read_to_string(app_storage).ok()?;
-    let val: serde_json::Value = serde_json::from_str(&raw).ok()?;
-    val.get("agy.onboarding.lastLoginUsername")
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|s| s.contains('@') && !s.is_empty())
-        .map(ToString::to_string)
+    let mut candidates = Vec::new();
+    if let Some(cfg) = dirs::config_dir() {
+        candidates.push(cfg.join("Antigravity").join("app_storage.json"));
+    }
+    if let Some(home) = dirs::home_dir() {
+        candidates.push(home.join(".config").join("Antigravity").join("app_storage.json"));
+    }
+    for app_storage in candidates {
+        let Ok(raw) = std::fs::read_to_string(app_storage) else {
+            continue;
+        };
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+            continue;
+        };
+        if let Some(email) = val
+            .get("agy.onboarding.lastLoginUsername")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| s.contains('@') && !s.is_empty())
+            .map(ToString::to_string)
+        {
+            return Some(email);
+        }
+    }
+    None
 }
 
 fn short_group_name(raw: &str) -> String {

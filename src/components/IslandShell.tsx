@@ -67,6 +67,11 @@ export function IslandShell() {
         snap.settings.theme,
         snap.settings.glass_opacity,
         snap.settings.enable_refraction,
+        {
+          accentPreset: snap.settings.accent_preset,
+          accentColor: snap.settings.accent_color,
+          glassStyle: snap.settings.glass_style,
+        },
       );
     });
 
@@ -77,6 +82,11 @@ export function IslandShell() {
         e.payload.settings.theme,
         e.payload.settings.glass_opacity,
         e.payload.settings.enable_refraction,
+        {
+          accentPreset: e.payload.settings.accent_preset,
+          accentColor: e.payload.settings.accent_color,
+          glassStyle: e.payload.settings.glass_style,
+        },
       );
     });
     const unlistenExpand = listen<boolean>('island-expanded-changed', (e) => {
@@ -120,6 +130,11 @@ export function IslandShell() {
             'system',
             cur.settings.glass_opacity,
             cur.settings.enable_refraction,
+            {
+              accentPreset: cur.settings.accent_preset,
+              accentColor: cur.settings.accent_color,
+              glassStyle: cur.settings.glass_style,
+            },
           );
         }
         return cur;

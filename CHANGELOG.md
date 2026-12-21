@@ -2,6 +2,24 @@
 
 All notable changes to **QuotaGlass** are documented in this file.
 
+## [0.9.1] - 2026-12-21
+
+### Added
+- **Dynamic Color Studio & Liquid Glass Materials** (inspired by FlClash / Material You):
+  - Added `src/utils/theme.ts` tonal engine converting a single seed color into harmonious glass bases, corner caustic glow, rims, borders, shadows, and accent controls while clamping extreme dark/light picks for contrast and keeping semantic quota colors (`ok`/`warn`/`crit`) strictly isolated.
+  - Added **8 curated presets** (`azure`, `iris`, `mint`, `sakura`, `amber`, `emerald`, `coral`, `graphite`), a **custom color picker + `#RRGGBB` input** (live preview + debounced persistence), a **live preview card**, and **3 glass styles** (`liquid`, `frosted`, `pure`).
+  - Expanded glass opacity slider range to `45%–99%` and added backwards-compatible `accent_preset`, `accent_color`, and `glass_style` fields with `AppSettings::sanitize_appearance`.
+- **In-app Page Guide (`设置 → 使用说明`)**: filterable quick reference covering the collapsed pill, expanded island, settings studio, shortcuts, tray controls, and core security architecture, with one-click link to the full online guide.
+- **Comprehensive Documentation**: added [`docs/USER_AND_TECHNICAL_GUIDE.md`](docs/USER_AND_TECHNICAL_GUIDE.md) documenting every UI element, risk/concurrency/forecasting/theming algorithm, isolated multi-account Google login, Native Messaging bridge, 6 SQLite tables, and all 38 Tauri IPC commands.
+- **macOS compatibility (12+, Apple Silicon & Intel)**:
+  - Enabled target-scoped `keyring` (`apple-native` on macOS Keychain, `sync-secret-service` on Linux, `windows-native` on Windows) and generated valid multi-size `src-tauri/icons/icon.icns` (`ic07`–`ic10`) with `macOSPrivateApi: true` for transparent frameless windows.
+  - Added cross-platform `DockManager::work_area_for_window` (respecting macOS menu bar & Dock via `Monitor::work_area()`), `DockManager::apply_click_through` (`set_ignore_cursor_events`), `pbcopy` clipboard, Finder reveal (`open -R`), macOS Chromium Native Messaging registration (Chrome / Edge / Brave / Arc), and Unix CLI discovery (`agy`, `grok`, `muse`, Homebrew npm paths).
+  - Extended CI (`.github/workflows/ci.yml`) with `macos-latest` checks and Release (`.github/workflows/release.yml`) with `aarch64-apple-darwin` & `x86_64-apple-darwin` `.dmg` builds plus unified `SHA256SUMS.txt`.
+
+### Changed
+- **Redesigned minimalist light-theme app icon**: replaced the dark icon with a pure mathematical SDF dual-arc light squircle icon across `16–256px` ICO and PNG assets.
+- **GitHub release polish**: refreshed bilingual `README.md` / `README.zh-CN.md` with logo, Latest Release badge, clearer capability pillars, CI-verified build steps, and updated `docs/SETUP_GUIDE.md` & `docs/KNOWN_ISSUES.md`.
+
 ## [0.9.0] - 2026-12-21
 
 ### Fixed

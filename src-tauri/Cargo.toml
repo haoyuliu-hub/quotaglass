@@ -1,7 +1,7 @@
 [package]
 name = "ai-quota-island"
-version = "0.9.0"
-description = "Windows 11 Liquid Glass Dynamic Island monitor for unlimited multi-AI quotas"
+version = "0.9.1"
+description = "Cross-platform (Windows & macOS) Liquid Glass Dynamic Island for 24+ AI protocols with dynamic themes, smart recommender & encrypted local storage"
 authors = ["haoyuliu-hub", "QuotaGlass contributors"]
 license = "MIT"
 edition = "2021"
@@ -27,7 +27,7 @@ path = "src/bin/bridge_host.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-api"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-notification = "2"
@@ -46,10 +46,10 @@ sha2 = "0.10"
 rand = "0.8"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
-keyring = { version = "3", features = ["windows-native"] }
 webbrowser = "1.0"
 
 [target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
 windows = { version = "0.58", features = [
     "Win32_Foundation",
     "Win32_UI_WindowsAndMessaging",
@@ -60,6 +60,12 @@ windows = { version = "0.58", features = [
     "Win32_System_Registry",
     "Win32_Security",
 ] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+keyring = { version = "3", features = ["sync-secret-service"] }
 
 [profile.release]
 lto = "thin"

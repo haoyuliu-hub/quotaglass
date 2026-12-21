@@ -1,4 +1,14 @@
-import type { AccountState, QuotaProvenance, QuotaStatus, QuotaWindow, ServiceQuota, ThemeMode } from '../types';
+import type {
+  AccentPreset,
+  AccountState,
+  GlassStyle,
+  QuotaProvenance,
+  QuotaStatus,
+  QuotaWindow,
+  ServiceQuota,
+  ThemeMode,
+} from '../types';
+import { applyColorThemeVars } from './theme';
 
 export type QuotaTone = 'ok' | 'warn' | 'crit' | 'muted';
 export type AccountRingMode = 'dual' | 'single' | 'balance' | 'inactive';
@@ -574,15 +584,22 @@ export function applyThemeWithSuppression(
   theme: ThemeMode,
   glassOpacity?: number,
   enableRefraction = true,
+  options?: {
+    accentPreset?: AccentPreset;
+    accentColor?: string;
+    glassStyle?: GlassStyle;
+  },
 ): 'dark' | 'light' {
   const resolved = resolveTheme(theme);
   const root = document.documentElement;
   root.classList.add('theme-switching');
   root.setAttribute('data-theme', resolved);
   root.setAttribute('data-glisse-refraction', enableRefraction ? 'on' : 'off');
-  if (typeof glassOpacity === 'number' && Number.isFinite(glassOpacity)) {
-    root.style.setProperty('--glass-opacity', String(Math.max(0.45, Math.min(0.99, glassOpacity))));
-  }
+  const effectiveOpacity =
+    typeof glassOpacity === 'number' && Number.isFinite(glassOpacity)
+      ? Math.max(0.45, Math.min(0.99, glassOpacity))
+      : 0.985;
+  applyColorThemeVars(root, resolved, effectiveOpacity, options);
   void root.offsetHeight;
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {

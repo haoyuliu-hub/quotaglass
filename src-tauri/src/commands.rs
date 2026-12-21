@@ -7,7 +7,6 @@ use crate::poller::{self, InFlightOutcome};
 use crate::providers::{gemini_web_bridge, google_agy_cli, google_cloudcode};
 use crate::secrets::{self, GoogleOAuthClientConfig};
 use crate::window::dock::DockManager;
-use crate::window::win32;
 use crate::AppState;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -280,9 +279,7 @@ pub fn toggle_click_through_from_tray(app: &AppHandle) {
         s.click_through
     };
     if let Some(win) = app.get_webview_window("island") {
-        if let Some(hwnd) = DockManager::get_hwnd(&win) {
-            win32::set_click_through(hwnd, next);
-        }
+        DockManager::apply_click_through(&win, next);
     }
     if let Some(item) = state.tray_click_through.lock().unwrap().as_ref() {
         let _ = item.set_checked(next);
@@ -433,8 +430,9 @@ pub async fn refresh_account(app: AppHandle, account_id: String) -> Result<Dashb
 }
 
 #[tauri::command]
-pub fn save_settings(app: AppHandle, settings: AppSettings) -> Result<DashboardState, String> {
+pub fn save_settings(app: AppHandle, mut settings: AppSettings) -> Result<DashboardState, String> {
     settings.validate_thresholds()?;
+    settings.sanitize_appearance();
     let state = app.state::<AppState>();
     let (autostart_changed, poll_changed, agy_path_changed) = {
         let cur = state.settings.lock().unwrap();
@@ -460,9 +458,7 @@ pub fn save_settings(app: AppHandle, settings: AppSettings) -> Result<DashboardS
 
     if let Some(win) = app.get_webview_window("island") {
         let _ = win.set_always_on_top(settings.always_on_top);
-        if let Some(hwnd) = DockManager::get_hwnd(&win) {
-            win32::set_click_through(hwnd, settings.click_through);
-        }
+        DockManager::apply_click_through(&win, settings.click_through);
     }
     if let Some(item) = state.tray_click_through.lock().unwrap().as_ref() {
         let _ = item.set_checked(settings.click_through);
@@ -934,15 +930,20 @@ pub fn stage_and_register_bridge(app: &AppHandle) -> Result<(PathBuf, PathBuf), 
         .parent()
         .ok_or_else(|| "无法定位应用目录".to_string())?
         .to_path_buf();
+    let host_bin = if cfg!(windows) {
+        "ai-quota-island-bridge-host.exe"
+    } else {
+        "ai-quota-island-bridge-host"
+    };
     let host_exe = {
-        let beside = exe_dir.join("ai-quota-island-bridge-host.exe");
+        let beside = exe_dir.join(host_bin);
         if beside.exists() {
             beside
         } else {
             app.path()
                 .resource_dir()
                 .ok()
-                .map(|r| r.join("ai-quota-island-bridge-host.exe"))
+                .map(|r| r.join(host_bin))
                 .filter(|p| p.exists())
                 .ok_or_else(|| format!("未找到 Native Messaging 主机程序: {}", beside.display()))?
         }
@@ -1070,6 +1071,18 @@ pub fn copy_text_to_clipboard(text: String) -> Result<(), String> {
         }
         let _ = child.wait();
     }
+    #[cfg(target_os = "macos")]
+    {
+        use std::io::Write;
+        let mut child = std::process::Command::new("pbcopy")
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("复制失败: {e}"))?;
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(trimmed.as_bytes());
+        }
+        let _ = child.wait();
+    }
     Ok(())
 }
 
@@ -1093,6 +1106,12 @@ pub fn open_browser_extensions_page(app: AppHandle) -> Result<String, String> {
                 .arg(&staged_ext)
                 .spawn();
         }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open")
+            .args(["-R", &ext_str])
+            .spawn();
     }
 
     emit_dashboard(&app);
@@ -1161,6 +1180,13 @@ pub fn open_bridge_folder() -> Result<(), String> {
             .spawn()
             .map_err(|e| e.to_string())?;
     }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&target)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -1204,9 +1230,7 @@ pub fn set_click_through(app: AppHandle, enabled: bool) -> Result<DashboardState
         s.clone()
     };
     if let Some(win) = app.get_webview_window("island") {
-        if let Some(hwnd) = DockManager::get_hwnd(&win) {
-            win32::set_click_through(hwnd, enabled);
-        }
+        DockManager::apply_click_through(&win, enabled);
     }
     if let Some(item) = state.tray_click_through.lock().unwrap().as_ref() {
         let _ = item.set_checked(enabled);
@@ -1338,5 +1362,58 @@ mod tests {
         assert!(merge_account_result_with_seq(&mut applied_seq, &mut accounts, None, mk_with_seq(95.0, 5, 1)).is_none());
         assert_eq!(accounts[0].active_lowest_remaining, Some(20.0));
         assert_eq!(accounts[0].last_applied_seq, 3);
+    }
+
+    #[test]
+    fn appearance_settings_sanitize_and_backward_compat() {
+        // Legacy JSON missing the 3 new appearance fields must deserialize cleanly to defaults.
+        let legacy = r#"{
+            "theme": "dark",
+            "glass_opacity": 0.92,
+            "expand_trigger": "click",
+            "edge_docking": true,
+            "fullscreen_auto_hide": true,
+            "click_through": false,
+            "always_on_top": true,
+            "autostart": false,
+            "refresh_interval_secs": 300,
+            "notify_low_quota": true,
+            "low_quota_warning_pct": 20,
+            "low_quota_critical_pct": 5,
+            "notify_reset": true,
+            "agy_path": null,
+            "google_use_sandbox_fallback": false
+        }"#;
+        let parsed: AppSettings = serde_json::from_str(legacy).expect("legacy AppSettings must parse");
+        assert_eq!(parsed.accent_preset, "azure");
+        assert_eq!(parsed.accent_color, "#0a84ff");
+        assert_eq!(parsed.glass_style, "liquid");
+
+        // Invalid values sanitize cleanly; valid custom hex is normalized to lowercase.
+        let mut s = AppSettings {
+            accent_preset: "neon-invalid".into(),
+            accent_color: "not-a-color".into(),
+            glass_style: "crystal-invalid".into(),
+            glass_opacity: 0.12,
+            ..AppSettings::default()
+        };
+        s.sanitize_appearance();
+        assert_eq!(s.accent_preset, "azure");
+        assert_eq!(s.accent_color, "#0a84ff");
+        assert_eq!(s.glass_style, "liquid");
+        assert!((s.glass_opacity - 0.45).abs() < f64::EPSILON);
+
+        let mut custom = AppSettings {
+            accent_preset: "CUSTOM".into(),
+            accent_color: "  #7C5CFF ".into(),
+            glass_style: "Pure".into(),
+            glass_opacity: 1.5,
+            ..AppSettings::default()
+        };
+        custom.sanitize_appearance();
+        assert_eq!(custom.accent_preset, "custom");
+        assert_eq!(custom.accent_color, "#7c5cff");
+        assert_eq!(custom.glass_style, "pure");
+        assert!((custom.glass_opacity - 0.99).abs() < f64::EPSILON);
     }
 }

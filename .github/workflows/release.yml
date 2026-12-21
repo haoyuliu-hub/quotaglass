@@ -43,16 +43,82 @@ jobs:
           CARGO_TARGET_DIR: D:\quotaglass-target
         run: npx tauri build --bundles nsis,msi -c src-tauri/tauri.nobuild.conf.json
 
-      - name: Collect release artifacts & SHA256SUMS
+      - name: Collect Windows artifacts
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist-release | Out-Null
           Copy-Item D:\quotaglass-target\release\bundle\nsis\*.exe dist-release\
           Copy-Item D:\quotaglass-target\release\bundle\msi\*.msi dist-release\
-          Get-FileHash dist-release\* -Algorithm SHA256 |
-            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
-            Set-Content -Path dist-release\SHA256SUMS.txt -Encoding utf8
           Get-ChildItem dist-release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-dist
+          path: dist-release/*
+
+  build-macos:
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: ${{ matrix.target }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build
+
+      - name: Run Rust tests on native Apple Silicon runner
+        if: matrix.target == 'aarch64-apple-darwin'
+        working-directory: src-tauri
+        run: |
+          cargo test --locked --lib
+          cargo test --locked --bin ai-quota-island-bridge-host
+          cargo check --locked --bins
+
+      - name: Build macOS DMG bundle (reusing built frontend dist)
+        run: npx tauri build --target ${{ matrix.target }} --bundles dmg -c src-tauri/tauri.nobuild.conf.json
+
+      - name: Collect macOS artifacts
+        run: |
+          mkdir -p dist-release
+          cp src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg dist-release/
+          ls -lh dist-release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.target }}-dist
+          path: dist-release/*
+
+  publish-release:
+    needs: [build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist-release
+          merge-multiple: true
+
+      - name: Generate unified SHA256SUMS.txt
+        run: |
+          cd dist-release
+          sha256sum *.exe *.msi *.dmg > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          ls -lh
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -61,4 +127,5 @@ jobs:
           files: |
             dist-release/*.exe
             dist-release/*.msi
+            dist-release/*.dmg
             dist-release/SHA256SUMS.txt

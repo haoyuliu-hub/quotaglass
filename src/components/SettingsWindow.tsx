@@ -6,6 +6,8 @@ import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
 import {
   Bell,
+  BookOpen,
+  Check,
   ClipboardPaste,
   ExternalLink,
   FolderOpen,
@@ -13,6 +15,7 @@ import {
   KeyRound,
   Plus,
   RefreshCw,
+  RotateCcw,
   ScanSearch,
   Search,
   ShieldCheck,
@@ -21,11 +24,13 @@ import {
   Users,
 } from 'lucide-react';
 import {
+  type AccentPreset,
   type AccountConfig,
   type AccountKind,
   type AppSettings,
   type DashboardState,
   type DiscoveryReport,
+  type GlassStyle,
   MAX_BROWSER_SLOT,
   PROVIDER_CATEGORIES,
   PROVIDER_META,
@@ -39,6 +44,15 @@ import {
   applyThemeWithSuppression,
   quotaTone,
 } from '../utils/format';
+import {
+  COLOR_PRESETS,
+  DEFAULT_ACCENT_COLOR,
+  DEFAULT_ACCENT_PRESET,
+  DEFAULT_GLASS_STYLE,
+  GLASS_STYLES,
+  normalizeHexColor,
+  resolveAccentHex,
+} from '../utils/theme';
 import { detectProviderFromToken } from '../utils/keyDetect';
 import { ProviderGlyph } from './BrandIcons';
 import {
@@ -48,7 +62,8 @@ import {
   LiquidDisclosure,
 } from './LiquidMotion';
 
-type SectionId = 'accounts' | 'appearance' | 'notifications' | 'bridge' | 'about';
+type SectionId = 'accounts' | 'appearance' | 'notifications' | 'bridge' | 'guide' | 'about';
+type GuideFilter = 'all' | 'island' | 'settings' | 'shortcuts' | 'tech';
 
 const ALL_KINDS: AccountKind[] = [
   'open_ai',
@@ -109,6 +124,7 @@ function sanitizeTokenInput(raw: string): string {
 export function SettingsWindow() {
   const [dashboard, setDashboard] = useState<DashboardState | null>(null);
   const [tab, setTab] = useState<SectionId>('accounts');
+  const [guideFilter, setGuideFilter] = useState<GuideFilter>('all');
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -139,6 +155,8 @@ export function SettingsWindow() {
   } | null>(null);
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
+  const [hexDraft, setHexDraft] = useState(DEFAULT_ACCENT_COLOR);
+  const colorCommitTimerRef = useRef<number | null>(null);
 
   const thresholds = useMemo<QuotaThresholds>(
     () => ({
@@ -188,10 +206,16 @@ export function SettingsWindow() {
     document.body.classList.add('settings-mode');
     void invoke<DashboardState>('get_dashboard_state').then((snap) => {
       setDashboard(snap);
+      setHexDraft(resolveAccentHex(snap.settings.accent_preset, snap.settings.accent_color));
       applyThemeWithSuppression(
         snap.settings.theme,
         snap.settings.glass_opacity,
         snap.settings.enable_refraction,
+        {
+          accentPreset: snap.settings.accent_preset,
+          accentColor: snap.settings.accent_color,
+          glassStyle: snap.settings.glass_style,
+        },
       );
     });
     void invoke<string | null>('take_focus_account_id').then((focusId) => {
@@ -202,10 +226,16 @@ export function SettingsWindow() {
     });
     const unlisten = listen<DashboardState>('dashboard-updated', (e) => {
       setDashboard(e.payload);
+      setHexDraft(resolveAccentHex(e.payload.settings.accent_preset, e.payload.settings.accent_color));
       applyThemeWithSuppression(
         e.payload.settings.theme,
         e.payload.settings.glass_opacity,
         e.payload.settings.enable_refraction,
+        {
+          accentPreset: e.payload.settings.accent_preset,
+          accentColor: e.payload.settings.accent_color,
+          glassStyle: e.payload.settings.glass_style,
+        },
       );
     });
     const unlistenFocus = listen<string>('focus-account', (e) => {
@@ -217,6 +247,7 @@ export function SettingsWindow() {
     return () => {
       document.body.classList.remove('settings-mode');
       if (pollTimerRef.current != null) window.clearInterval(pollTimerRef.current);
+      if (colorCommitTimerRef.current != null) window.clearTimeout(colorCommitTimerRef.current);
       void unlisten.then((fn) => fn());
       void unlistenFocus.then((fn) => fn());
     };
@@ -422,10 +453,16 @@ export function SettingsWindow() {
     try {
       const updated = await invoke<DashboardState>('save_settings', { settings: next });
       setDashboard(updated);
+      setHexDraft(resolveAccentHex(updated.settings.accent_preset, updated.settings.accent_color));
       applyThemeWithSuppression(
         updated.settings.theme,
         updated.settings.glass_opacity,
         updated.settings.enable_refraction,
+        {
+          accentPreset: updated.settings.accent_preset,
+          accentColor: updated.settings.accent_color,
+          glassStyle: updated.settings.glass_style,
+        },
       );
     } catch (e) {
       flash('err', String(e));
@@ -647,6 +684,7 @@ export function SettingsWindow() {
     { id: 'appearance', label: '外观', icon: <Sliders size={15} /> },
     { id: 'notifications', label: '通知', icon: <Bell size={15} /> },
     { id: 'bridge', label: '网页桥接', icon: <Globe size={15} /> },
+    { id: 'guide', label: '使用说明', icon: <BookOpen size={15} /> },
     { id: 'about', label: '关于', icon: <ShieldCheck size={15} /> },
   ];
 
@@ -1978,6 +2016,215 @@ export function SettingsWindow() {
                   外观
                 </h1>
 
+                <div className="qg-section-label">实时预览</div>
+                <div className="qg-theme-preview">
+                  <div className="qg-preview-pill">
+                    <span
+                      style={{
+                        width: 14,
+                        height: 14,
+                        borderRadius: 999,
+                        border: '2.5px solid var(--quota-short-ok)',
+                        boxShadow: 'inset 0 0 0 2px var(--glass-bg)',
+                      }}
+                    />
+                    <span
+                      style={{
+                        width: 14,
+                        height: 14,
+                        borderRadius: 999,
+                        border: '2.5px solid var(--accent-focus)',
+                        boxShadow: 'inset 0 0 0 2px var(--glass-bg)',
+                      }}
+                    />
+                    <span
+                      style={{
+                        width: 14,
+                        height: 14,
+                        borderRadius: 999,
+                        border: '2.5px solid var(--quota-ok)',
+                        boxShadow: 'inset 0 0 0 2px var(--glass-bg)',
+                      }}
+                    />
+                    <span
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: 999,
+                        background: 'var(--accent-focus)',
+                        marginLeft: 2,
+                      }}
+                    />
+                  </div>
+                  <div className="qg-preview-card">
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                      <span style={{ fontSize: 12.5, fontWeight: 620, color: 'var(--text-primary)' }}>
+                        QuotaGlass · {GLASS_STYLES.find((g) => g.id === (dashboard.settings.glass_style ?? DEFAULT_GLASS_STYLE))?.name}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 600,
+                          color: '#fff',
+                          background: 'var(--accent-focus)',
+                          boxShadow: 'var(--primary-btn-shadow)',
+                          borderRadius: 999,
+                          padding: '2px 9px',
+                        }}
+                      >
+                        当前主题色
+                      </span>
+                    </div>
+                    <div style={{ height: 5, borderRadius: 999, background: 'var(--glass-track)', overflow: 'hidden' }}>
+                      <div style={{ width: '74%', height: '100%', borderRadius: 999, background: 'var(--accent-focus)' }} />
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-tertiary)' }}>
+                      <span>玻璃不透明度 {Math.round(dashboard.settings.glass_opacity * 100)}%</span>
+                      <span className="tabular-nums">{resolveAccentHex(dashboard.settings.accent_preset, dashboard.settings.accent_color).toUpperCase()}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="qg-section-label">主题配色</div>
+                <div className="qg-inset-group" style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  <div className="qg-swatch-grid">
+                    {COLOR_PRESETS.map((preset) => {
+                      const active = (dashboard.settings.accent_preset ?? DEFAULT_ACCENT_PRESET) === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          className="qg-swatch-btn"
+                          data-active={active}
+                          onClick={() => {
+                            if (colorCommitTimerRef.current != null) window.clearTimeout(colorCommitTimerRef.current);
+                            setHexDraft(preset.hex);
+                            void updateSettings({
+                              accent_preset: preset.id as AccentPreset,
+                              accent_color: preset.hex,
+                            });
+                          }}
+                        >
+                          <span className="qg-swatch-dot" style={{ background: preset.hex }}>
+                            {active && <Check size={12} color="#fff" strokeWidth={2.8} />}
+                          </span>
+                          <span>{preset.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="qg-inset-divider-full" style={{ marginLeft: 0 }} />
+
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                      <input
+                        type="color"
+                        aria-label="自定义主题色取色器"
+                        className="qg-color-input"
+                        value={resolveAccentHex(
+                          dashboard.settings.accent_preset === 'custom' ? 'custom' : dashboard.settings.accent_preset,
+                          hexDraft,
+                        )}
+                        onChange={(e) => {
+                          const picked = normalizeHexColor(e.target.value, DEFAULT_ACCENT_COLOR);
+                          setHexDraft(picked);
+                          applyThemeWithSuppression(
+                            dashboard.settings.theme,
+                            dashboard.settings.glass_opacity,
+                            dashboard.settings.enable_refraction,
+                            {
+                              accentPreset: 'custom',
+                              accentColor: picked,
+                              glassStyle: dashboard.settings.glass_style,
+                            },
+                          );
+                          if (colorCommitTimerRef.current != null) window.clearTimeout(colorCommitTimerRef.current);
+                          colorCommitTimerRef.current = window.setTimeout(() => {
+                            void updateSettings({ accent_preset: 'custom', accent_color: picked });
+                          }, 160);
+                        }}
+                      />
+                      <input
+                        className="qg-input tabular-nums"
+                        aria-label="自定义主题色 Hex"
+                        placeholder="#0a84ff"
+                        value={hexDraft}
+                        style={{ width: 96, padding: '5px 8px', fontSize: 12 }}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setHexDraft(raw);
+                          if (/^#?[0-9a-fA-F]{6}$/.test(raw.trim())) {
+                            const normalized = normalizeHexColor(raw);
+                            applyThemeWithSuppression(
+                              dashboard.settings.theme,
+                              dashboard.settings.glass_opacity,
+                              dashboard.settings.enable_refraction,
+                              {
+                                accentPreset: 'custom',
+                                accentColor: normalized,
+                                glassStyle: dashboard.settings.glass_style,
+                              },
+                            );
+                            if (colorCommitTimerRef.current != null) window.clearTimeout(colorCommitTimerRef.current);
+                            colorCommitTimerRef.current = window.setTimeout(() => {
+                              void updateSettings({ accent_preset: 'custom', accent_color: normalized });
+                            }, 200);
+                          }
+                        }}
+                        onBlur={() => {
+                          const normalized = normalizeHexColor(
+                            hexDraft,
+                            resolveAccentHex(dashboard.settings.accent_preset, dashboard.settings.accent_color),
+                          );
+                          setHexDraft(normalized);
+                        }}
+                      />
+                      <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
+                        自由选色（自动平衡明暗对比）
+                      </span>
+                    </div>
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        if (colorCommitTimerRef.current != null) window.clearTimeout(colorCommitTimerRef.current);
+                        setHexDraft(DEFAULT_ACCENT_COLOR);
+                        void updateSettings({
+                          accent_preset: DEFAULT_ACCENT_PRESET,
+                          accent_color: DEFAULT_ACCENT_COLOR,
+                          glass_style: DEFAULT_GLASS_STYLE,
+                        });
+                      }}
+                    >
+                      <RotateCcw size={12} /> 恢复默认
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="qg-section-label">玻璃质感</div>
+                <div className="qg-style-grid">
+                  {GLASS_STYLES.map((style) => {
+                    const active = (dashboard.settings.glass_style ?? DEFAULT_GLASS_STYLE) === style.id;
+                    return (
+                      <button
+                        key={style.id}
+                        type="button"
+                        className="qg-style-card"
+                        data-active={active}
+                        onClick={() => void updateSettings({ glass_style: style.id as GlassStyle })}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                          <span style={{ fontSize: 13, fontWeight: 620 }}>{style.name}</span>
+                          {active && <Check size={13} style={{ color: 'var(--accent-focus)' }} strokeWidth={2.6} />}
+                        </div>
+                        <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)', lineHeight: 1.4 }}>
+                          {style.desc}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
                 <div className="qg-section-label">外观与材质</div>
                 <div className="qg-inset-group">
                   <div style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13 }}>
@@ -2003,7 +2250,7 @@ export function SettingsWindow() {
                     </div>
                     <Slider
                       aria-label="玻璃不透明度"
-                      min={50}
+                      min={45}
                       max={99}
                       step={1}
                       value={Math.round(dashboard.settings.glass_opacity * 100)}
@@ -2339,19 +2586,220 @@ export function SettingsWindow() {
               </>
             )}
 
+            {tab === 'guide' && (
+              <>
+                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
+                  <div>
+                    <h1 style={{ fontSize: 22, fontWeight: 700, margin: '0 0 4px', letterSpacing: '-0.025em' }}>
+                      使用说明与页面指南
+                    </h1>
+                    <p style={{ fontSize: 12.5, color: 'var(--text-tertiary)', margin: 0 }}>
+                      每个界面元素的含义、快捷操作、多账号机制与底层安全设计速查
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    onClick={() =>
+                      void invoke('open_external_url', {
+                        url: 'https://github.com/haoyuliu-hub/quotaglass/blob/main/docs/USER_AND_TECHNICAL_GUIDE.md',
+                      })
+                    }
+                  >
+                    <ExternalLink size={12} /> 完整技术文档
+                  </Button>
+                </div>
+
+                <div style={{ marginBottom: 8 }}>
+                  <SegmentedControl
+                    aria-label="说明分类"
+                    items={[
+                      { value: 'all', label: '全部' },
+                      { value: 'island', label: '悬浮岛与胶囊' },
+                      { value: 'settings', label: '设置页说明' },
+                      { value: 'shortcuts', label: '操作与托盘' },
+                      { value: 'tech', label: '原理与安全' },
+                    ]}
+                    value={guideFilter}
+                    onValueChange={(v) => setGuideFilter(v as GuideFilter)}
+                  />
+                </div>
+
+                {(guideFilter === 'all' || guideFilter === 'island') && (
+                  <>
+                    <div className="qg-section-label">1. 悬浮胶囊（收缩态）</div>
+                    <div className="qg-inset-group" style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 10, fontSize: 12.5, lineHeight: 1.65 }}>
+                      <div>
+                        <strong style={{ color: 'var(--text-primary)' }}>WatchOS 同心双环（QuotaRing）：</strong>
+                        <span style={{ color: 'var(--text-secondary)' }}>
+                          当账号同时具备短期窗口（如 5h）与长周期窗口（如 7d / 月度）时，<strong>外圈</strong>代表短期额度（默认薄荷青）、<strong>内圈</strong>代表长周期额度（默认翠绿）；任一有效窗口低于预警阈值变黄、低于危急阈值变红。若仅连接余额型接口，显示主题色微环。
+                        </span>
+                      </div>
+                      <div>
+                        <strong style={{ color: 'var(--text-primary)' }}>缓存角点与过重置点处理：</strong>
+                        <span style={{ color: 'var(--text-secondary)' }}>
+                          显示缓存数据时环右上角带琥珀小点；若某个窗口已跨过重置时间点，系统将其视为「待刷新」，不再用过期百分比触发红灯报警或污染排序，并最多每 60 秒自动触发一次静默刷新。
+                        </span>
+                      </div>
+                      <div>
+                        <strong style={{ color: 'var(--text-primary)' }}>排序、数量与状态指示点：</strong>
+                        <span style={{ color: 'var(--text-secondary)' }}>
+                          胶囊优先展示风险最高的实时账号（横置最多 5 个、竖置贴边最多 4 个），超出显示 <code>+N</code> 角标。底部/右侧圆点：<strong>蓝色脉冲</strong>=正在刷新，<strong>绿色</strong>=正常在线，<strong>红色</strong>=存在危急额度，<strong>琥珀三角</strong>=局部服务降级未更新，<strong>WifiOff</strong>=全局离线，<strong>锁图标</strong>=已开启鼠标穿透。
+                        </span>
+                      </div>
+                      <div>
+                        <strong style={{ color: 'var(--text-primary)' }}>6px 拖拽状态机与贴边变形：</strong>
+                        <span style={{ color: 'var(--text-secondary)' }}>
+                          按住移动超过 6px 识别为拖拽，绝不误触展开；松手后自动吸附到最近屏幕边缘。贴合左/右边缘时自动变为竖向极简胶囊，展开时向屏内弹出，不会裁切出屏幕。
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="qg-section-label">2. 展开面板（动态岛）</div>
+                    <div className="qg-inset-group" style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 10, fontSize: 12.5, lineHeight: 1.65 }}>
+                      <div>
+                        <strong style={{ color: 'var(--text-primary)' }}>「全部」与「智能推荐」视图：</strong>
+                        <span style={{ color: 'var(--text-secondary)' }}>
+                          「智能推荐」支持选择 <strong>30 / 60 / 90 分钟</strong>连续使用时长，严格分离<strong>订阅百分比池</strong>与<strong>API 余额池</strong>（绝不混排比较），自动降权已过重置点的账号，并结合置顶状态与最紧瓶颈窗口给出优先/谨慎/待刷新建议。
+                        </span>
+                      </div>
+                      <div>
+                        <strong style={{ color: 'var(--text-primary)' }}>筛选、搜索、置顶与密度：</strong>
+                        <span style={{ color: 'var(--text-secondary)' }}>
+                          顶部按已连接平台自动生成筛选标签；按 <code>Ctrl+F</code> 或点搜索图标可按名称、邮箱、套餐关键词过滤。每张账号卡可点星标置顶，支持在详情视图与紧凑视图间切换。
+                        </span>
+                      </div>
+                      <div>
+                        <strong style={{ color: 'var(--text-primary)' }}>24h 趋势微图与诚实消耗预测：</strong>
+                        <span style={{ color: 'var(--text-secondary)' }}>
+                          点击趋势图标展开历史曲线。遇到重置时间推进、向上回血（&gt;5%）或采样断档（&gt;90 分钟）自动分段；仅当满足 <strong>≥6 个真实样本且跨度 ≥25 分钟</strong>时才显示消耗速度与预计剩余可用时长，拒绝虚构预测。
+                        </span>
+                      </div>
+                      <div>
+                        <strong style={{ color: 'var(--text-primary)' }}>一键诊断与脱敏复制：</strong>
+                        <span style={{ color: 'var(--text-secondary)' }}>
+                          当某服务超时、429 限流、401 过期、身份不一致或桥接断开时，可展开诊断抽屉查看结构化原因、建议操作与一键复制的脱敏诊断文本（自动剔除 Token、邮箱与敏感 URL 参数）。
+                        </span>
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {(guideFilter === 'all' || guideFilter === 'settings') && (
+                  <>
+                    <div className="qg-section-label">3. 设置工作室各页面说明</div>
+                    <div className="qg-inset-group" style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 10, fontSize: 12.5, lineHeight: 1.65 }}>
+                      <div>
+                        <strong style={{ color: 'var(--text-primary)' }}>账号管理：</strong>
+                        <span style={{ color: 'var(--text-secondary)' }}>
+                          内置 24 类 AI 协议（订阅与编码 / 国产平台 / 海外账单 / 聚合网关），支持智能粘贴自动识别 Key 类型、一键扫描本机已登录凭证（只读不改原文件）。Google 多账号直接点「浏览器登录 Google 账号」即可隔离保存，无需 <code>client_secret.json</code>。手动删除自动发现的账号时，可在底部「已忽略的自动发现源」中随时恢复。
+                        </span>
+                      </div>
+                      <div>
+                        <strong style={{ color: 'var(--text-primary)' }}>外观工作室：</strong>
+                        <span style={{ color: 'var(--text-secondary)' }}>
+                          参考 FlClash 动态种子色与液态玻璃体系：顶部实时预览条随选随变；提供 <strong>8 套精选配色</strong> + <strong>自由取色器 / Hex 输入</strong>（自动钳制深浅模式对比度，且不覆盖绿/黄/红额度风险色）；<strong>3 档玻璃质感</strong>（液态流光 / 清透磨砂 / 极简纯净）；支持 45%–99% 玻璃不透明度、光学折射边、点击/悬停展开、隐私演示模式与多屏位置找回。
+                        </span>
+                      </div>
+                      <div>
+                        <strong style={{ color: 'var(--text-primary)' }}>通知与数据：</strong>
+                        <span style={{ color: 'var(--text-secondary)' }}>
+                          支持 2/5/10/15 分钟刷新周期、开机自启、暂停自动采集、低额度预警/危急双阈值（强制校验 <code>0 ≤ 危急 ≤ 预警 ≤ 100</code>）、重置恢复提醒（按窗口去重）。历史保留可选「仅最新 / 7 天 / 30 天」，支持一键清空历史与导出脱敏偏好配置 JSON。
+                        </span>
+                      </div>
+                      <div>
+                        <strong style={{ color: 'var(--text-primary)' }}>网页桥接：</strong>
+                        <span style={{ color: 'var(--text-secondary)' }}>
+                          用于采集独立消费端 <strong>Gemini App / 网页端</strong>（槽位 <code>/u/0..15</code>）与 <strong>Grok 网页端</strong>（单会话槽位 <code>0</code>）。通过 Native Messaging 通信，仅传递数字额度与展示邮箱用于本地核对，不导出 Cookie 或 Token。加载扩展后显示绿色「扩展已连通 ✓」。
+                        </span>
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {(guideFilter === 'all' || guideFilter === 'shortcuts') && (
+                  <>
+                    <div className="qg-section-label">4. 快捷键、鼠标操作与托盘菜单</div>
+                    <div className="qg-inset-group" style={{ overflow: 'hidden' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+                        <tbody>
+                          {[
+                            ['点击 / 悬停悬浮胶囊', '展开或收起动态岛（默认点击触发，可在外观页切换为悬停 300ms）'],
+                            ['拖动胶囊 / 展开面板顶部', '移动位置并自动吸附到最近屏幕边缘（移动 ≥6px 不触发点击）'],
+                            ['鼠标中键点击胶囊', '静默触发全部账号立即刷新'],
+                            ['双击展开面板标题栏', '快速收起为收缩胶囊'],
+                            ['Ctrl + F（展开态）', '打开并聚焦账号搜索框'],
+                            ['Esc（展开态）', '清空非空搜索框，否则收起动态岛'],
+                            ['点击面板外部 / 失焦', '未开启固定（Pin）时自动收起'],
+                            ['系统托盘右键菜单', '显示/隐藏悬浮岛、找回悬浮窗（重置到主屏）、立即刷新、暂停采集、隐私演示模式、鼠标穿透、全屏自动隐藏、设置与退出'],
+                          ].map(([key, desc], idx) => (
+                            <tr
+                              key={key}
+                              style={{
+                                borderTop: idx === 0 ? 'none' : '0.5px solid var(--glass-border-subtle)',
+                              }}
+                            >
+                              <td style={{ padding: '10px 14px', fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap', width: '34%' }}>
+                                {key}
+                              </td>
+                              <td style={{ padding: '10px 14px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                                {desc}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
+
+                {(guideFilter === 'all' || guideFilter === 'tech') && (
+                  <>
+                    <div className="qg-section-label">5. 核心技术原理与安全边界</div>
+                    <div className="qg-inset-group" style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 10, fontSize: 12.5, lineHeight: 1.65 }}>
+                      <div>
+                        <strong style={{ color: 'var(--text-primary)' }}>统一风险与并发防竞态：</strong>
+                        <span style={{ color: 'var(--text-secondary)' }}>
+                          后端 <code>assess_account_risk</code> 与前端 <code>extractAccountRings</code> 共用一套风险口径，确保胶囊、展开卡片、托盘、排序与通知完全一致。刷新调度基于 <code>tokio::sync::watch</code> 单飞协调器 + 先按平台后全局信号量（防慢接口饿死其他平台）+ 120ms 流式刷新定时器；合并结果时校验 <code>config_version</code> 与单调序号 <code>last_applied_seq</code>，旧请求永不覆盖新读数。
+                        </span>
+                      </div>
+                      <div>
+                        <strong style={{ color: 'var(--text-primary)' }}>零明文凭证存储与隔离：</strong>
+                        <span style={{ color: 'var(--text-secondary)' }}>
+                          所有 OAuth Token 与 API Key 仅分片加密写入 <strong>Windows 凭据管理器</strong>（服务名 <code>AIQuotaIsland</code>，自动突破 2,560 字节单条目上限）。Google 独立登录与轮询覆写 <code>ANTIGRAVITY_GEMINI_DIR</code> 并在 RAII 临时目录暂存凭据，异常退出超 10 分钟的残留目录会在下次启动自动清理。
+                        </span>
+                      </div>
+                      <div>
+                        <strong style={{ color: 'var(--text-primary)' }}>本地数据路径：</strong>
+                        <span style={{ color: 'var(--text-secondary)' }}>
+                          SQLite WAL 数据库：<code>%LOCALAPPDATA%\AIQuotaIsland\data.db</code>（仅含标签、配置、快照与历史）；扩展桥接目录：<code>%LOCALAPPDATA%\AIQuotaIsland\bridge\extension</code>。零遥测、零云端同步。
+                        </span>
+                      </div>
+                      <div>
+                        <strong style={{ color: 'var(--text-primary)' }}>隐私演示模式：</strong>
+                        <span style={{ color: 'var(--text-secondary)' }}>
+                          开启后在胶囊提示、展开面板、系统托盘、Windows 通知与诊断导出全链路隐藏邮箱、余额与自定义标签，适合录屏、直播或投屏场景。
+                        </span>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </>
+            )}
+
             {tab === 'about' && (
               <>
                 <h1 style={{ fontSize: 22, fontWeight: 700, margin: '0 0 16px', letterSpacing: '-0.025em' }}>
                   关于
                 </h1>
                 <div className="qg-inset-group" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div style={{ fontSize: 15, fontWeight: 680 }}>QuotaGlass v0.9.0</div>
+                  <div style={{ fontSize: 15, fontWeight: 680 }}>QuotaGlass v0.9.1</div>
                   <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.6 }}>
-                    Windows 11 液态玻璃多 AI 额度监控悬浮组件，支持 24 类主流 AI 协议（含 Meta Muse Code、Cue / Manus、Poe、xAI API、ElevenLabs 等）与通用中转 / 自定义 JSON 接口，基于 Tauri 2、Rust、React 19、Motion 与 Glisse 构建，MIT 开源许可。所有凭证仅存储于 Windows 凭据管理器。
+                    Windows 11 液态玻璃多 AI 额度监控悬浮组件，支持 24 类主流 AI 协议（含 Meta Muse Code、Cue / Manus、Poe、xAI API、ElevenLabs 等）与通用中转 / 自定义 JSON 接口，内置 FlClash 启发动态配色工作室、智能账号推荐、趋势预测与一键脱敏诊断。基于 Tauri 2、Rust、React 19、Motion 与 Glisse 构建，MIT 开源许可。所有凭证仅存储于 Windows 凭据管理器。
                   </p>
                   <div style={{ height: '0.5px', background: 'var(--glass-border-subtle)' }} />
                   <div style={{ fontSize: 12, color: 'var(--text-tertiary)', lineHeight: 1.8 }}>
                     <div>UI 材质与动效：0kzh/glisse (MIT) · motion/react</div>
+                    <div>动态配色与玻璃风格灵感：chen08209/FlClash</div>
                     <div>停靠与 CLI 参考：SeptYagu/codex-usage-overlay (MIT)</div>
                     <div>协议与桥接参考：JoshuaWang2211/ai-quota-deck、steipete/CodexBar、akiiwa-games/usage-float (MIT)</div>
                   </div>

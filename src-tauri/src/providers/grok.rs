@@ -91,16 +91,34 @@ pub fn locate_grok_binary() -> Option<PathBuf> {
     let mut candidates = Vec::new();
     if let Some(path_var) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&path_var) {
-            candidates.push(dir.join("grok.exe"));
-            candidates.push(dir.join("grok.cmd"));
+            #[cfg(windows)]
+            {
+                candidates.push(dir.join("grok.exe"));
+                candidates.push(dir.join("grok.cmd"));
+            }
+            #[cfg(not(windows))]
+            {
+                candidates.push(dir.join("grok"));
+            }
         }
     }
-    if let Some(home) = dirs::home_dir() {
-        candidates.push(home.join(".local/bin/grok.exe"));
-        candidates.push(home.join(".local/bin/grok.cmd"));
+    #[cfg(windows)]
+    {
+        if let Some(home) = dirs::home_dir() {
+            candidates.push(home.join(".local/bin/grok.exe"));
+            candidates.push(home.join(".local/bin/grok.cmd"));
+        }
+        if let Some(local) = dirs::data_local_dir() {
+            candidates.push(local.join("Microsoft/WinGet/Links/grok.exe"));
+        }
     }
-    if let Some(local) = dirs::data_local_dir() {
-        candidates.push(local.join("Microsoft/WinGet/Links/grok.exe"));
+    #[cfg(not(windows))]
+    {
+        candidates.push(PathBuf::from("/opt/homebrew/bin/grok"));
+        candidates.push(PathBuf::from("/usr/local/bin/grok"));
+        if let Some(home) = dirs::home_dir() {
+            candidates.push(home.join(".local/bin/grok"));
+        }
     }
     candidates.into_iter().find(|p| p.exists())
 }

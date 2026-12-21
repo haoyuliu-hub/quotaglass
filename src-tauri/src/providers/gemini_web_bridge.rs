@@ -264,7 +264,29 @@ pub fn is_bridge_registered() -> bool {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn macos_native_messaging_dirs() -> Vec<PathBuf> {
+    let Some(home) = dirs::home_dir() else {
+        return Vec::new();
+    };
+    let app_support = home.join("Library").join("Application Support");
+    vec![
+        app_support.join("Google/Chrome/NativeMessagingHosts"),
+        app_support.join("Microsoft Edge/NativeMessagingHosts"),
+        app_support.join("BraveSoftware/Brave-Browser/NativeMessagingHosts"),
+        app_support.join("Arc/User Data/NativeMessagingHosts"),
+    ]
+}
+
+#[cfg(target_os = "macos")]
+pub fn is_bridge_registered() -> bool {
+    let filename = format!("{BRIDGE_HOST_NAME}.json");
+    macos_native_messaging_dirs()
+        .into_iter()
+        .any(|dir| dir.join(&filename).exists())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn is_bridge_registered() -> bool {
     false
 }
@@ -328,6 +350,19 @@ pub fn register_native_messaging_host(host_exe_path: &std::path::Path) -> anyhow
                     let _ = RegSetValueExW(hkey, None, 0, REG_SZ, Some(bytes));
                     let _ = RegCloseKey(hkey);
                 }
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let filename = format!("{BRIDGE_HOST_NAME}.json");
+        let manifest_json = serde_json::to_string_pretty(&manifest)?;
+        for (idx, host_dir) in macos_native_messaging_dirs().into_iter().enumerate() {
+            let parent_exists = host_dir.parent().is_some_and(|p| p.exists());
+            if idx == 0 || parent_exists {
+                let _ = std::fs::create_dir_all(&host_dir);
+                let _ = std::fs::write(host_dir.join(&filename), &manifest_json);
             }
         }
     }

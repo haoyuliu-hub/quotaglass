@@ -549,6 +549,12 @@ pub struct AppSettings {
     pub history_retention_days: u32,
     #[serde(default)]
     pub pinned_account_ids: Vec<String>,
+    #[serde(default = "default_accent_preset")]
+    pub accent_preset: String,
+    #[serde(default = "default_accent_color")]
+    pub accent_color: String,
+    #[serde(default = "default_glass_style")]
+    pub glass_style: String,
 }
 
 fn default_true() -> bool {
@@ -559,7 +565,50 @@ fn default_history_retention_days() -> u32 {
     30
 }
 
+fn default_accent_preset() -> String {
+    "azure".into()
+}
+
+fn default_accent_color() -> String {
+    "#0a84ff".into()
+}
+
+fn default_glass_style() -> String {
+    "liquid".into()
+}
+
 impl AppSettings {
+    pub fn sanitize_appearance(&mut self) {
+        let preset = self.accent_preset.trim().to_lowercase();
+        self.accent_preset = match preset.as_str() {
+            "azure" | "iris" | "mint" | "sakura" | "amber" | "emerald" | "coral" | "graphite"
+            | "custom" => preset,
+            _ => default_accent_preset(),
+        };
+
+        let color = self.accent_color.trim().to_lowercase();
+        let valid_hex = color.len() == 7
+            && color.starts_with('#')
+            && color.bytes().skip(1).all(|b| b.is_ascii_hexdigit());
+        self.accent_color = if valid_hex {
+            color
+        } else {
+            default_accent_color()
+        };
+
+        let style = self.glass_style.trim().to_lowercase();
+        self.glass_style = match style.as_str() {
+            "liquid" | "frosted" | "pure" => style,
+            _ => default_glass_style(),
+        };
+
+        if !self.glass_opacity.is_finite() {
+            self.glass_opacity = 0.985;
+        } else {
+            self.glass_opacity = self.glass_opacity.clamp(0.45, 0.99);
+        }
+    }
+
     pub fn sanitize_thresholds(&mut self) {
         self.low_quota_critical_pct = self.low_quota_critical_pct.min(100);
         self.low_quota_warning_pct = self.low_quota_warning_pct.min(100);
@@ -604,6 +653,9 @@ impl Default for AppSettings {
             tray_only_mode: false,
             history_retention_days: 30,
             pinned_account_ids: Vec::new(),
+            accent_preset: default_accent_preset(),
+            accent_color: default_accent_color(),
+            glass_style: default_glass_style(),
         }
     }
 }

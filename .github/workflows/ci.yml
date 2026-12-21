@@ -40,3 +40,24 @@ jobs:
           cargo test --locked --lib
           cargo test --locked --bin ai-quota-island-bridge-host
           cargo check --locked --bins
+
+  rust-check-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Run Rust tests and check all binaries on macOS
+        working-directory: src-tauri
+        run: |
+          cargo test --locked --lib
+          cargo test --locked --bin ai-quota-island-bridge-host
+          cargo check --locked --bins

@@ -219,9 +219,7 @@ pub fn run() {
             );
             if settings.click_through {
                 if let Some(win) = handle.get_webview_window("island") {
-                    if let Some(hwnd) = DockManager::get_hwnd(&win) {
-                        window::win32::set_click_through(hwnd, true);
-                    }
+                    DockManager::apply_click_through(&win, true);
                 }
             }
 

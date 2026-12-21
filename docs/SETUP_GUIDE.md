@@ -1,11 +1,13 @@
-# 安装与账号配置指南（QuotaGlass v0.6.0）
+# 安装与账号配置指南（QuotaGlass v0.9.1）
+
+> 想了解全部界面元素、快捷键、并发/风险引擎原理、SQLite 6 表结构与 38 个 IPC 命令，请查阅 **[页面使用说明与超详细技术架构文档](USER_AND_TECHNICAL_GUIDE.md)**。
 
 ## 1. 安装
 
-- **推荐（NSIS 安装器）**：运行 `QuotaGlass_0.6.0_x64-setup.exe`（默认安装至当前用户，无需管理员权限）。
-- **MSI 安装器**：运行 `QuotaGlass_0.6.0_x64_en-US.msi`（已内置 `WebView2Loader.dll`、`ai-quota-island-bridge-host.exe` 与 `browser-bridge/`）。
+- **推荐（NSIS 安装器）**：运行 `QuotaGlass_0.9.1_x64-setup.exe`（默认安装至当前用户，无需管理员权限）。
+- **MSI 安装器**：运行 `QuotaGlass_0.9.1_x64_en-US.msi`（已内置 `WebView2Loader.dll`、`ai-quota-island-bridge-host.exe` 与 `browser-bridge/`）。
 
-> **v0.6.0 零预置默认账号 & 自然命名**：全新安装不会预置任何演示账号，而是只读扫描本机已登录凭证（Codex、Claude Code、Gemini OAuth、Antigravity `agy`、Grok、Muse、GitHub Copilot、`gh` 以及 19 个常见 AI 环境变量）。命名规则统一为：首个账号无编号（如 `ChatGPT`、`Gemini`、`Claude`、`Muse`），第 2 个起自动追加阿拉伯数字（如 `Gemini 2`、`Gemini 3`、`Gemini 10`）。
+> **零预置默认账号 & 自然命名**：全新安装不会预置任何演示账号，而是只读扫描本机已登录凭证（Codex、Claude Code、Gemini OAuth、Antigravity `agy`、Grok、Muse、GitHub Copilot、`gh` 以及 19 个常见 AI 环境变量）。命名规则统一为：首个账号无编号（如 `ChatGPT`、`Gemini`、`Claude`、`Muse`），第 2 个起自动追加阿拉伯数字（如 `Gemini 2`、`Gemini 3`、`Gemini 10`）。
 - **系统要求**：Windows 10 / 11 x64（Windows 11 预装 WebView2 Runtime）。
 
 启动后，屏幕顶部会出现采用 `0kzh/glisse` 液态玻璃材质的悬浮胶囊，系统托盘同步显示当前最低额度状态环。所有账号均不设数量上限，可自由添加 1 个、4 个、10 个或更多账号。
@@ -73,6 +75,6 @@
 
 - **筛选与搜索**：展开面板顶部自动按已添加的平台生成筛选标签；账号达到 5 个及以上时自动显示搜索栏，并支持紧凑/详情视图切换。
 - **拖动与吸附**：按住胶囊或展开面板顶部空白处拖动；靠近屏幕左/右/上/下边缘自动吸附，左右侧收起为竖向极简胶囊。
-- **展开/收起**：默认鼠标悬停展开，可在设置页改为「仅点击展开」。
-- **视觉调节**：支持浅色 / 深色 / 跟随系统主题、光学折射边缘开关及默认紧凑视图。
-- **鼠标穿透与全屏隐藏**：可在系统托盘右键菜单随时切换 **「鼠标穿透模式」** 与 **「全屏自动隐藏」**。
+- **默认展开/收起**：默认点击展开（`Click`），可在外观页切换为悬停 `300ms` 展开；面板内支持 `Ctrl+F` 搜索、`Esc` 收起与固定（Pin）。
+- **自由配色与视觉调节**：支持 8 套预设色 + 自由取色器 / `#RRGGBB` 输入、3 档玻璃质感（液态流光 / 清透磨砂 / 极简纯净）、`45%–99%` 不透明度、光学折射边缘、隐私演示模式及默认紧凑视图。
+- **鼠标穿透、找回窗口与全屏隐藏**：可在系统托盘右键菜单随时切换 **「鼠标穿透模式」**、**「找回悬浮窗（重置到主屏）」**、**「暂停自动采集」** 与 **「全屏应用自动隐藏」**。

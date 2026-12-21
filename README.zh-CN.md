@@ -1,18 +1,21 @@
 <div align="center">
 
+<img src="src-tauri/icons/128x128@2x.png" width="84" height="84" alt="QuotaGlass" />
+
 # QuotaGlass
 
-**面向 Windows 11 的液态玻璃动态岛（Liquid Glass Dynamic Island）多 AI 订阅与 API 额度监控组件。**
+**面向 Windows 与 macOS 的液态玻璃动态岛（Liquid Glass Dynamic Island）多 AI 订阅与 API 额度管理助手 — 支持自由配色、智能推荐、趋势预测与一键脱敏诊断。**
 
-基于 **Tauri 2**、**Rust**、**React 19**、**Motion** 与 **[Glisse](https://github.com/0kzh/glisse)**（iOS 26 / macOS Tahoe 光学液态玻璃）构建。
+基于 **Tauri 2**、**Rust**、**React 19**、**Motion** 与 **[Glisse](https://github.com/0kzh/glisse)** 构建。
 
+[![Latest Release](https://img.shields.io/github/v/release/haoyuliu-hub/quotaglass?style=flat-square&color=0a84ff)](https://github.com/haoyuliu-hub/quotaglass/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg?style=flat-square)](LICENSE)
 [![CI](https://github.com/haoyuliu-hub/quotaglass/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/haoyuliu-hub/quotaglass/actions/workflows/ci.yml)
-[![Platform](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D6?style=flat-square&logo=windows)](https://github.com/haoyuliu-hub/quotaglass/releases)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20%7C%20macOS%2012%2B-0078D6?style=flat-square)](https://github.com/haoyuliu-hub/quotaglass/releases/latest)
 [![Tauri 2](https://img.shields.io/badge/Tauri-2.x-24C8DB?style=flat-square&logo=tauri)](https://tauri.app)
 [![Rust](https://img.shields.io/badge/Rust-1.85+-000000?style=flat-square&logo=rust)](https://www.rust-lang.org)
 
-[English](README.md) · [简体中文](README.zh-CN.md)
+[English](README.md) · [简体中文](README.zh-CN.md) · [下载最新版](https://github.com/haoyuliu-hub/quotaglass/releases/latest) · [完整页面与技术文档](docs/USER_AND_TECHNICAL_GUIDE.md)
 
 </div>
 
@@ -34,19 +37,14 @@
 
 ---
 
-## 为什么选择 QuotaGlass？
+## 核心特性
 
-市面上的大多数额度工具要么写死 2～3 个平台，要么仍沿用 2025 年的旧额度拆分方式。**QuotaGlass** 严格对齐 **2026 年末真实订阅架构**，并可从 **1 个账号无缝扩展到 10 个、20 个甚至更多**：
-
-- **不设账号数量上限** — 每个平台均可添加任意数量账号；收缩胶囊自动按最低剩余额度排序并展示 `+N` 溢出角标，展开面板提供平台筛选、搜索框（5+ 账号自动显现）与紧凑 / 详情视图切换。
-- **一键无限多账号 Google Antigravity 并发监控（v0.8.0）** — 在 `Gemini 2`、`Gemini 3` 或任意新增账号中直接点击 **`浏览器登录 Google 账号`**，**无需 `client_secret.json` 或 Google Cloud 控制台**。每个账号使用独立隔离的 `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` 会话，凭据加密保存在 **Windows 凭据管理器**中，后台轮询时仅通过临时 RAII 目录静默执行 `agy usage --json`（绝不退出或覆盖当前主 Antigravity 登录态）。
-- **默认点击展开 + WatchOS 双环胶囊（v0.7.1）** — 默认点击展开（杜绝鼠标划过误触），彻底修复展开态 / 收缩态原生 Win32 拖动与回缩定位，新增 `Esc` / 点击外部自动收起与 **固定按钮**；移除胶囊右侧冗余单一百分比，采用动态宽度 + **双层同心圆环（外圈薄荷青 5h / 内圈翠绿周度）**、自动清理遗留默认空占位账号，并将默认磨砂不透明度提升至 `0.985` 消除背景鬼影。
-- **零预置默认账号与自然命名（v0.6.0）** — 首次安装绝不塞入演示账号，仅自动发现本机真实登录的工具；每个 AI 的首个账号不带数字（`ChatGPT`、`Gemini`、`Claude`、`Muse`），第 2 个起依次追加阿拉伯数字（`Gemini 2`、`Gemini 3`、`Gemini 10`）并自动补空位。
-- **实时 Browser Bridge 与可选 OAuth 回退（v0.6.0）** — 修复 Chrome 吞掉 `chrome://extensions` 的问题，改为弹出并高亮 `extension` 文件夹、提供持久 3 步拖拽引导及实时 **`扩展已连通 ✓`** 心跳徽章；高级选项中仍保留可选 `client_secret.json` / `oauth_creds.json` 导入。
-- **内置 24 类 AI 协议 + 通用网关** — 涵盖订阅与编码（OpenAI、Google Gemini / Antigravity、Claude、Cursor、Grok Build/Bot、**Meta Muse Code**、**Cue / Manus**、GitHub Copilot）、国产平台（智谱 GLM / Z.ai、MiniMax、DeepSeek、Moonshot / Kimi & Kimi Code、硅基流动）、海外账单（OpenAI / Anthropic / Mistral / Perplexity / Together Org APIs、**xAI API Console**、**ElevenLabs**）以及 **OpenRouter / Poe / One-API & New-API 网关 / 自定义 HTTPS JSON**。
-- **Glisse 液态玻璃光学与微动效** — 基于 [`0kzh/glisse`](https://github.com/0kzh/glisse)（MIT）与 `motion/react`，配备 `layoutId` 液态玻璃滑动透镜标签、`ResizeObserver` 实测高度平滑展开抽屉（`bounce: 0`）、边缘羽化滚动遮罩、`0.96` 统一按压回弹及完整的 `prefers-reduced-motion` 无障碍支持。
-- **真实可信，零伪造数据** — 每项服务明确标注来源（`官方接口`、`agy CLI`、`浏览器桥接`、`缓存`、`未授权` 或 `暂不可获取`）；余额型接口只显示真实货币金额（如 `¥42.50`、`$17.50`），绝不编造百分比。
-- **零明文凭证存储** — 所有 OAuth Token 与 API Key 均分片加密写入 **Windows 凭据管理器**（自动突破 Windows 2,560 字节单条目上限），SQLite 仅保存非敏感标签、元信息与额度缓存快照。
+- **动态配色工作室与液态玻璃材质** — 参考 FlClash 动态种子色与液态玻璃设计：内置 **8 套精选配色**（天青蓝、暮山紫、极光青、樱花粉、暖琥珀、翡翠绿、珊瑚橙、星岩灰）与 **自由取色器 / `#RRGGBB` 输入**（深/浅模式自动钳制对比度，配实时预览栏）。支持 **3 档玻璃质感**（液态流光 / 清透磨砂 / 极简纯净）、`45%–99%` 不透明度调节与光学折射边，并严格隔离绿/黄/红额度风险语义色。
+- **智能 AI 资源管理助手** — 支持按 **30 / 60 / 90 分钟**连续任务推荐账号（订阅池与余额池分离、自动降权过重置点账号）、星标置顶、**24h 历史微图与诚实消耗预测**（仅在 ≥6 个连续样本且跨度 ≥25 分钟时输出估算），以及**一键诊断抽屉与严格脱敏复制**。
+- **无限多账号与一键隔离 Google 登录** — 不设账号数量上限，采用自然命名（`ChatGPT`、`Gemini`、`Gemini 2`...）。Google 多账号直接点击 **`浏览器登录 Google 账号`** 即可并发隔离登录（**无需 `client_secret.json`**，基于 `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` 加密保存在 Windows 凭据管理器中，绝不覆盖主账号登录态）。
+- **WatchOS 双环与统一风险判定** — 收缩胶囊（外圈短期 5h / 内圈周度）、展开面板、排序、系统托盘与通知共用同一套风险评估（`assess_account_risk` / `extractAccountRings`）：纳入第 3+ 个窗口（如 24h）、排除已过重置点旧数据、单独标记单模型耗尽（`scoped_model_exhausted`）。
+- **内置 24 类 AI 协议 + 通用网关** — 覆盖订阅与编码（OpenAI、Google Gemini / Antigravity、Claude、Cursor、Grok Build/Bot、Meta Muse Code、Cue / Manus、GitHub Copilot）、国产平台（智谱 GLM / Z.ai、MiniMax、DeepSeek、Moonshot / Kimi & Kimi Code、硅基流动）、海外账单（OpenAI / Anthropic / Mistral / Perplexity / Together Org APIs、xAI API Console、ElevenLabs）及 OpenRouter / Poe / One-API & New-API 网关 / 自定义 HTTPS JSON。
+- **隐私优先与 Windows 原生体验** — 提供**隐私演示模式**（全链路隐藏邮箱、余额与标签）、**暂停自动采集**、**托盘找回悬浮窗**（适配多屏与 DPI 切换）、鼠标穿透（`WS_EX_TRANSPARENT`）、全屏自动隐藏、**应用内「使用说明」指南页**，零遥测、零明文凭证。
 
 ---
 
@@ -55,7 +53,7 @@
 | 平台 | 监控内容 | 共享与独立额度池真相 | 数据来源 |
 |---|---|---|---|
 | **OpenAI** | ChatGPT Plus / Pro / Team / Business & Codex | **单一统一额度池**（2026-12 合并后 ChatGPT 高级推理 / Work 与 Codex 共享 5h / 7d 额度，基础 Instant 对话不计入）。已移除过时的网页端独立聊天计数卡片。 | `GET chatgpt.com/backend-api/wham/usage` + OAuth 刷新 |
-| **Google** | **Antigravity**（IDE & `agy` CLI）+ **Gemini App / 网页端** | **Antigravity**（IDE 与 `agy` CLI 共享开发池）与 **Gemini App / 网页端**（`/u/0`、`/u/1`...）为**两个完全独立的池**。个人消费级旧版 *Gemini CLI* 已于 2026 年中下线，默认关闭（企业版 / Workspace 可按账号手动开启）。 | Cloud Code OAuth / 官方 `agy usage --json` + Browser Bridge（`jSf9Qc`） |
+| **Google** | **Antigravity**（IDE & `agy` CLI）+ **Gemini App / 网页端** | **Antigravity**（IDE 与 `agy` CLI 共享开发池）与 **Gemini App / 网页端**（`/u/0`～`/u/15`）为**两个完全独立的池**。个人消费级旧版 *Gemini CLI* 已于 2026 年中下线，默认关闭（企业版 / Workspace 可按账号手动开启）。 | Cloud Code OAuth / 官方 `agy usage --json` + Browser Bridge（`jSf9Qc`） |
 | **Claude** | Claude Pro / Max & Claude Code | 统一 5h 会话、7d 周窗口及分模型桶（如 Opus）。 | `GET api.anthropic.com/api/oauth/usage`（`~/.claude/.credentials.json`） |
 | **Grok** | SuperGrok / Grok Build / Grok Bot | 统一周度池，支持直连计费、`grok usage --json` CLI 与单会话 Browser Bridge（`grok.com`，槽位 0）。 | `GET cli-chat-proxy.grok.com/v1/billing?format=credits` + `grok` CLI + Bridge |
 | **Meta Muse Code** | Muse Code 订阅（5h / 周度） | 官方 `muse usage --json` CLI 或 `dca:` 设备码 Token 接口。 | `muse usage --json` / `POST api.meta.ai/muse-code/key` |
@@ -75,7 +73,7 @@
 | **One-API / New-API 网关** | 通用 OpenAI 兼容中转（VoAPI / AIHubMix / LiteLLM 等） | 剩余 `$` 与 `%`（自动回退 `/api/user/self`） | `{base}/v1/dashboard/billing/*` |
 | **Custom AI** | 任意 HTTPS JSON 接口 | 按点号 JSON 路径（如 `data.balance`）提取数字或百分比。 | Bearer Token + 自定义 HTTPS URL |
 
-> 详细技术限制与接口说明见 [`docs/QUOTA_API_MATRIX.md`](docs/QUOTA_API_MATRIX.md)。
+> 详细技术限制与接口说明见 [`docs/QUOTA_API_MATRIX.md`](docs/QUOTA_API_MATRIX.md) 与 [`docs/USER_AND_TECHNICAL_GUIDE.md`](docs/USER_AND_TECHNICAL_GUIDE.md)。
 
 ---
 
@@ -83,37 +81,34 @@
 
 ```mermaid
 flowchart LR
-  UI["React 19 + Glisse 液态玻璃\n(收缩胶囊 / 展开面板 / 懒加载设置窗)"]
-  IPC["Tauri 2 IPC 命令与事件"]
-  Poller["Tokio 并发轮询器\n(错峰抖动 + 自动重试 / 离线回退)"]
+  subgraph UI["React 19 + Glisse + 动态配色引擎"]
+    Pill["收缩胶囊"]
+    Island["展开动态岛\n(推荐 / 趋势 / 诊断)"]
+    Settings["懒加载设置工作室\n(账号 / 外观 / 使用说明)"]
+  end
+
+  IPC["Tauri 2 IPC (38 个命令与事件)"]
+  Coord["RefreshCoordinator\n(Mutex + watch 单飞\n先平台后全局信号量 · 120ms 推送)"]
+  Login["LoginOpCoordinator\n(未提交登录原子防护)"]
   Creds["Windows 凭据管理器\n(分片加密存储密钥)"]
-  DB["SQLite (WAL)\n(账号配置 / 快照 / 历史 / 去重)"]
-  Bridge["可选 Chromium Browser Bridge\n(Native Messaging: Gemini /u/N & Grok)"]
-  APIs["官方平台接口 & agy CLI"]
+  DB["SQLite (WAL)\n(6 张表 · 历史索引 · 去重)"]
+  Bridge["可选 Chromium Browser Bridge\n(Native Messaging: Gemini /u/0-15 & Grok)"]
+  APIs["24+ 官方接口 & 隔离 agy CLI"]
 
   UI <--> IPC
-  IPC <--> Poller
-  Poller --> Creds
-  Poller --> DB
-  Poller --> APIs
-  Bridge --> Poller
+  IPC <--> Coord
+  IPC <--> Login
+  Coord --> Creds
+  Coord --> DB
+  Coord --> APIs
+  Bridge --> Coord
 ```
-
----
-
-## 系统级集成
-
-- **多屏边缘吸附与高 DPI**：支持 100%–250% DPI，吸附至上/下/左/右边缘，贴合左右边缘时自动变形为竖向极简胶囊并向屏内展开。
-- **鼠标穿透与全屏自动隐藏**：托盘右键一键切换 `WS_EX_TRANSPARENT` 鼠标穿透；运行全屏游戏/视频/演示文稿时自动隐藏。
-- **设置窗口按需懒加载**：仅在点击设置时于非 UI 主线程异步创建，空闲态节省约 **83 MB** WebView2 内存。
-- **智能 Windows 通知**：支持低额度预警/危急阈值与重置恢复提醒，按重置窗口去重避免刷屏。
-- **开机自启与离线缓存**：静默随系统启动；断网或受限流影响时回退显示最近一次 SQLite 快照。
 
 ---
 
 ## 实测性能（Windows 11 x64，150% DPI）
 
-以下为 60 秒空闲基线实测数据（**v0.1.0 基线实测**，收缩胶囊态、设置窗关闭、32 逻辑核心），详见 [`docs/PERFORMANCE_REPORT.md`](docs/PERFORMANCE_REPORT.md)：
+以下为 60 秒空闲基线实测数据（**v0.1.0 基线实测**，收缩胶囊态、设置窗关闭、32 逻辑核心），详见 [`docs/PERFORMANCE_REPORT.md`](docs/PERFORMANCE_REPORT.md)；v0.9.x 分支复测计划见 [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md)：
 
 | 指标 | Rust 核心（`QuotaGlass.exe`） | 完整进程树（含 WebView2） |
 |---|---:|---:|
@@ -127,56 +122,63 @@ flowchart LR
 
 ## 快速开始
 
-### 安装使用（Windows 10 / 11 x64）
-前往 [Releases](https://github.com/haoyuliu-hub/quotaglass/releases) 下载 `QuotaGlass_0.8.0_x64-setup.exe`（NSIS，推荐）或 `QuotaGlass_0.8.0_x64_en-US.msi`。
+### 安装使用（Windows 10 / 11 x64 & macOS 12+）
+前往 [Releases 最新版本](https://github.com/haoyuliu-hub/quotaglass/releases/latest) 下载对应安装包，并通过同页附带的 `SHA256SUMS.txt` 校验文件完整性：
+- **Windows x64**：`QuotaGlass_*_x64-setup.exe`（NSIS，推荐，无需管理员权限）或 `QuotaGlass_*_x64_en-US.msi`。
+- **macOS 12+（Apple Silicon & Intel）**：`QuotaGlass_*_aarch64.dmg` 或 `QuotaGlass_*_x64.dmg`（原生接入 macOS 钥匙串 Keychain、Finder 定位、`pbcopy` 与 `~/Library/Application Support/` 浏览器桥接；因未做公证签名，首次打开如遇 Gatekeeper 提示可执行 `xattr -cr /Applications/QuotaGlass.app`）。
 
-首次启动会自动**只读导入**本机 `~/.codex/auth.json`（如存在）到 Windows 凭据管理器，不会修改原文件；其余所有平台与多账号均可在 **设置 → 账号管理** 中自由添加。
+首次启动会自动**只读发现**本机已有登录态并加密写入 Windows 凭据管理器 / macOS 钥匙串，绝不修改原文件；随后可在 **设置 → 账号** 添加更多平台，在 **设置 → 外观** 切换主题色与玻璃质感，并在 **设置 → 使用说明** 查看页面与快捷键速查。
 
 ### 从源码构建
 
 前置依赖：Node.js 20+、Rust stable（`x86_64-pc-windows-gnu` 或 `msvc`）、WebView2 Runtime。
 
 ```powershell
-npm.cmd install
-npm.cmd run build
+npm.cmd ci
+npm.cmd audit
 npm.cmd test
+npm.cmd run build
 
-cd src-tauri
 # 若使用 MinGW-w64 且项目路径含空格，请指定无空格的 CARGO_TARGET_DIR：
 $env:CARGO_TARGET_DIR = "$env:LOCALAPPDATA\quotaglass-target"
-cargo test --lib
-cargo run --bin probe-verify
+Push-Location src-tauri
+cargo test --locked --lib
+cargo test --locked --bin ai-quota-island-bridge-host
+cargo check --locked --bins
+Pop-Location
 
-cd ..
-npx.cmd tauri build --bundles nsis,msi
+npx.cmd tauri build --bundles nsis,msi -c src-tauri/tauri.nobuild.conf.json
 ```
+
+---
+
+## 文档导航
+
+- **[页面使用说明与超详细技术架构文档](docs/USER_AND_TECHNICAL_GUIDE.md)** — 全页面元素解剖、核心算法、并发防护、SQLite 6 表结构与 38 个 IPC 命令完整索引
+- [安装与账号配置指南](docs/SETUP_GUIDE.md)
+- [真实额度接口支持矩阵](docs/QUOTA_API_MATRIX.md)
+- [已知问题与后续优化](docs/KNOWN_ISSUES.md)
+- [性能测试报告](docs/PERFORMANCE_REPORT.md) · [开源项目调研与选型报告](docs/OPEN_SOURCE_RESEARCH.md)
+- [更新日志](CHANGELOG.md) · [第三方许可](THIRD_PARTY_NOTICES.md)
 
 ---
 
 ## 安全与隐私
 
 - 零遥测、零数据分析、零云端同步。
-- 敏感凭证永不写入 SQLite、JSON、日志或 Browser Bridge 缓存。
-- 只读导入绝不修改 `~/.codex/auth.json`、`~/.claude/.credentials.json` 等原始文件。
+- 敏感凭证永不写入 SQLite、JSON、日志、脱敏诊断导出或 Browser Bridge 缓存。
+- 只读导入绝不修改 `~/.codex/auth.json`、`~/.claude/.credentials.json` 或 `~/.grok/auth.json`。
 - 绝不扫描或窃取第三方 IDE 未文档化进程命令行或 CSRF Token。
 - 漏洞反馈与参与规范请见 [SECURITY.md](SECURITY.md)、[CONTRIBUTING.md](CONTRIBUTING.md) 与 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。
 
 ---
-
-## 文档导航
-
-- [开源项目调研与选型报告](docs/OPEN_SOURCE_RESEARCH.md)
-- [真实额度接口支持矩阵](docs/QUOTA_API_MATRIX.md)
-- [安装与账号配置指南](docs/SETUP_GUIDE.md)
-- [性能测试报告](docs/PERFORMANCE_REPORT.md)
-- [已知问题与后续优化](docs/KNOWN_ISSUES.md)
-- [更新日志](CHANGELOG.md) · [第三方许可](THIRD_PARTY_NOTICES.md)
 
 ## 致谢与许可证
 
 以 [MIT License](LICENSE) 开源发布，完整上游版权声明保留于 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)：
 
 - [`0kzh/glisse`](https://github.com/0kzh/glisse)（MIT）— Apple Liquid Glass React 组件库
+- [`chen08209/FlClash`](https://github.com/chen08209/FlClash) — 动态种子色与液态玻璃主题灵感
 - [`SeptYagu/codex-usage-overlay`](https://github.com/SeptYagu/codex-usage-overlay)（MIT）— Windows 多屏边缘吸附与 `agy` CLI 设计
 - [`JoshuaWang2211/ai-quota-deck`](https://github.com/JoshuaWang2211/ai-quota-deck)（MIT）— OpenAI / Claude / Grok 客户端与 Browser Bridge 设计
 - [`steipete/CodexBar`](https://github.com/steipete/CodexBar)（MIT）— Google Cloud Code / Antigravity / Copilot 协议设计
