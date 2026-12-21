@@ -2,6 +2,15 @@
 
 All notable changes to **QuotaGlass** are documented in this file.
 
+## [0.8.1] - 2026-12-20
+
+### Fixed
+- **Fixed isolated multi-account `agy` polling when `ANTIGRAVITY_GEMINI_DIR` is set**:
+  - Overrode `ANTIGRAVITY_GEMINI_DIR` inside `apply_isolated_agy_env` so isolated `agy.exe login` and `agy.exe usage --json` never inherit the host's global `%USERPROFILE%\.gemini` (`antigravity-unified-session`).
+  - Added dual-filename staging (`stage_isolated_token_files`) so both newly captured tokens and already-saved v0.8.0 `antigravity-oauth-token-unified` credentials work immediately with zero re-login.
+  - Normalized newly saved/refreshed isolated tokens to `antigravity-oauth-token` and checked both filenames for token rotation.
+  - Preserved real `LOCALAPPDATA`, `APPDATA`, and `XDG_CONFIG_HOME` during interactive `agy login` (`headless = false`) so Chrome/Edge opens in the user's real signed-in browser profile instead of a blank first-run profile.
+
 ## [0.8.0] - 2026-12-20
 
 ### Added

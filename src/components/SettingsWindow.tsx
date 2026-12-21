@@ -2007,7 +2007,7 @@ export function SettingsWindow() {
                   关于
                 </h1>
                 <div className="qg-inset-group" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div style={{ fontSize: 15, fontWeight: 680 }}>QuotaGlass v0.8.0</div>
+                  <div style={{ fontSize: 15, fontWeight: 680 }}>QuotaGlass v0.8.1</div>
                   <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.6 }}>
                     Windows 11 液态玻璃多 AI 额度监控悬浮组件，支持 24 类主流 AI 协议（含 Meta Muse Code、Cue / Manus、Poe、xAI API、ElevenLabs 等）与通用中转 / 自定义 JSON 接口，基于 Tauri 2、Rust、React 19、Motion 与 Glisse 构建，MIT 开源许可。所有凭证仅存储于 Windows 凭据管理器。
                   </p>

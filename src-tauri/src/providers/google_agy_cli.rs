@@ -48,14 +48,21 @@ fn prepare_isolated_dirs(home: &Path) -> std::io::Result<PathBuf> {
     Ok(cli_dir)
 }
 
+fn stage_isolated_token_files(cli_dir: &Path, secret: &AgyProfileSecret) -> std::io::Result<()> {
+    std::fs::write(cli_dir.join("installation_id"), &secret.installation_id)?;
+    std::fs::write(cli_dir.join(DEFAULT_TOKEN_FILENAME), &secret.token_json)?;
+    if secret.token_filename != DEFAULT_TOKEN_FILENAME && !secret.token_filename.is_empty() {
+        std::fs::write(cli_dir.join(&secret.token_filename), &secret.token_json)?;
+    }
+    Ok(())
+}
+
 fn apply_isolated_agy_env(cmd: &mut Command, home: &Path, headless: bool) {
     cmd.current_dir(home)
         .env("HOME", home)
         .env("USERPROFILE", home)
         .env("GEMINI_HOME", home.join(".gemini"))
-        .env("APPDATA", home.join("AppData").join("Roaming"))
-        .env("LOCALAPPDATA", home.join("AppData").join("Local"))
-        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("ANTIGRAVITY_GEMINI_DIR", home.join(".gemini"))
         .env("TMP", home)
         .env("TEMP", home)
         .env("TMPDIR", home)
@@ -68,8 +75,13 @@ fn apply_isolated_agy_env(cmd: &mut Command, home: &Path, headless: bool) {
         .env_remove("GOOGLE_GEMINI_BASE_URL")
         .env_remove("CLOUD_CODE_URL");
 
+    // Only isolate APPDATA / LOCALAPPDATA / XDG_CONFIG_HOME during headless polling so
+    // interactive `agy login` launches Chrome/Edge in the user's real signed-in browser profile.
     if headless {
-        cmd.env("AGY_CLI_NONINTERACTIVE_HEADLESS", "1");
+        cmd.env("APPDATA", home.join("AppData").join("Roaming"))
+            .env("LOCALAPPDATA", home.join("AppData").join("Local"))
+            .env("XDG_CONFIG_HOME", home.join(".config"))
+            .env("AGY_CLI_NONINTERACTIVE_HEADLESS", "1");
     }
 
     #[cfg(windows)]
@@ -228,8 +240,14 @@ pub async fn run_isolated_agy_login(
         ));
     }
 
-    let (token_filename, token_json) = find_agy_token_file(&cli_dir)
+    let (raw_filename, token_json) = find_agy_token_file(&cli_dir)
         .ok_or_else(|| anyhow!("浏览器授权已返回，但隔离目录中未找到 agy 登录凭据文件"))?;
+
+    // Mirror unified token filenames to `antigravity-oauth-token` so isolated `agy usage --json`
+    // always authenticates cleanly without inheriting the host's `antigravity-unified-session`.
+    if raw_filename != DEFAULT_TOKEN_FILENAME {
+        let _ = std::fs::write(cli_dir.join(DEFAULT_TOKEN_FILENAME), &token_json);
+    }
 
     let mut status_cmd = Command::new(&bin);
     status_cmd
@@ -251,7 +269,7 @@ pub async fn run_isolated_agy_login(
         .or_else(|| extract_email_from_agy_token_json(&token_json));
 
     let secret = AgyProfileSecret {
-        token_filename,
+        token_filename: DEFAULT_TOKEN_FILENAME.to_string(),
         token_json,
         installation_id,
         email,
@@ -340,10 +358,7 @@ pub async fn fetch_via_isolated_agy_profile(
             );
         }
     };
-    let token_path = cli_dir.join(&secret.token_filename);
-    if let Err(e) = std::fs::write(cli_dir.join("installation_id"), &secret.installation_id)
-        .and_then(|_| std::fs::write(&token_path, &secret.token_json))
-    {
+    if let Err(e) = stage_isolated_token_files(&cli_dir, &secret) {
         return (
             ServiceQuota::error(
                 "antigravity",
@@ -391,18 +406,25 @@ pub async fn fetch_via_isolated_agy_profile(
 
     // Persist rotated/refreshed token back into Windows Credential Manager before TempDirGuard drops.
     let mut active_email = secret.email.clone();
-    if let Ok(updated_raw) = std::fs::read_to_string(&token_path) {
-        if updated_raw != secret.token_json && looks_like_token_json(&updated_raw) {
-            let refreshed_email =
-                extract_email_from_agy_token_json(&updated_raw).or_else(|| active_email.clone());
-            let updated_secret = AgyProfileSecret {
-                token_filename: secret.token_filename.clone(),
-                token_json: updated_raw,
-                installation_id: secret.installation_id.clone(),
-                email: refreshed_email.clone(),
-            };
-            if secrets::save_agy_profile_secret(account_id, &updated_secret).is_ok() {
-                active_email = refreshed_email;
+    let check_paths = [
+        cli_dir.join(DEFAULT_TOKEN_FILENAME),
+        cli_dir.join(&secret.token_filename),
+    ];
+    for p in check_paths {
+        if let Ok(updated_raw) = std::fs::read_to_string(&p) {
+            if updated_raw != secret.token_json && looks_like_token_json(&updated_raw) {
+                let refreshed_email = extract_email_from_agy_token_json(&updated_raw)
+                    .or_else(|| active_email.clone());
+                let updated_secret = AgyProfileSecret {
+                    token_filename: DEFAULT_TOKEN_FILENAME.to_string(),
+                    token_json: updated_raw,
+                    installation_id: secret.installation_id.clone(),
+                    email: refreshed_email.clone(),
+                };
+                if secrets::save_agy_profile_secret(account_id, &updated_secret).is_ok() {
+                    active_email = refreshed_email;
+                }
+                break;
             }
         }
     }
@@ -780,5 +802,29 @@ mod tests {
         .unwrap();
         let (name2, _) = find_agy_token_file(dir.path()).unwrap();
         assert_eq!(name2, DEFAULT_TOKEN_FILENAME);
+    }
+
+    #[test]
+    fn stages_both_default_and_unified_token_filenames() {
+        let dir = TempDirGuard::create("qg-stage-test").unwrap();
+        let secret = AgyProfileSecret {
+            token_filename: "antigravity-oauth-token-unified".into(),
+            token_json: r#"{"access_token":"tok","refresh_token":"ref"}"#.into(),
+            installation_id: "inst-123".into(),
+            email: Some("second@example.com".into()),
+        };
+        stage_isolated_token_files(dir.path(), &secret).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("installation_id")).unwrap(),
+            "inst-123"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(DEFAULT_TOKEN_FILENAME)).unwrap(),
+            secret.token_json
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("antigravity-oauth-token-unified")).unwrap(),
+            secret.token_json
+        );
     }
 }
