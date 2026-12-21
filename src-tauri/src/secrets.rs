@@ -28,6 +28,8 @@ pub struct GoogleOAuthSecret {
     pub expiry_unix: Option<i64>,
     pub email: Option<String>,
     pub hosted_domain: Option<String>,
+    #[serde(default)]
+    pub subject: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -54,6 +56,8 @@ pub struct AgyProfileSecret {
     pub token_json: String,
     pub installation_id: String,
     pub email: Option<String>,
+    #[serde(default)]
+    pub subject: Option<String>,
 }
 
 fn entry(key: &str) -> Result<Entry> {
@@ -295,6 +299,7 @@ pub fn load_google_oauth_client() -> Result<Option<GoogleOAuthClientConfig>> {
 #[derive(Debug, Default, Clone)]
 pub struct JwtClaims {
     pub email: Option<String>,
+    pub subject: Option<String>,
     pub hosted_domain: Option<String>,
     pub plan_hint: Option<String>,
     pub account_id: Option<String>,
@@ -320,6 +325,12 @@ pub fn decode_jwt_claims(token: &str) -> JwtClaims {
         .get("email")
         .and_then(|v| v.as_str())
         .map(ToString::to_string);
+    let subject = val
+        .get("sub")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
     let hosted_domain = val
         .get("hd")
         .and_then(|v| v.as_str())
@@ -336,6 +347,7 @@ pub fn decode_jwt_claims(token: &str) -> JwtClaims {
         .map(ToString::to_string);
     JwtClaims {
         email,
+        subject,
         hosted_domain,
         plan_hint,
         account_id,
@@ -450,6 +462,7 @@ pub fn parse_google_oauth_json(raw: &str) -> Result<GoogleOAuthSecret> {
         expiry_unix: expiry_unix.or(claims.exp),
         email: claims.email,
         hosted_domain: claims.hosted_domain,
+        subject: claims.subject,
     })
 }
 
@@ -670,6 +683,7 @@ mod tests {
             .to_string(),
             installation_id: uuid::Uuid::new_v4().to_string(),
             email: Some("second@example.com".into()),
+            subject: Some("sub-123".into()),
         };
         save_agy_profile_secret(&agy_acct, &agy_secret).expect("save agy profile");
         assert!(has_agy_profile_secret(&agy_acct));

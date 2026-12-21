@@ -17,7 +17,7 @@ use tokio::sync::Semaphore;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 const DEFAULT_TOKEN_FILENAME: &str = "antigravity-oauth-token";
-static AGY_CLI_SEMAPHORE: Semaphore = Semaphore::const_new(3);
+static AGY_CLI_SEMAPHORE: Semaphore = Semaphore::const_new(2);
 
 struct TempDirGuard(PathBuf);
 
@@ -37,6 +37,44 @@ impl Drop for TempDirGuard {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+/// Removes orphaned `qg-agy-login-*` and `qg-agy-poll-*` temp directories left behind after crashes.
+pub fn cleanup_stale_agy_temp_dirs(base_dir: &Path, max_age: Duration) -> usize {
+    let Ok(entries) = std::fs::read_dir(base_dir) else {
+        return 0;
+    };
+    let now = std::time::SystemTime::now();
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        if !name_str.starts_with("qg-agy-login-") && !name_str.starts_with("qg-agy-poll-") {
+            continue;
+        }
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let age = meta
+            .modified()
+            .ok()
+            .and_then(|m| now.duration_since(m).ok())
+            .unwrap_or_default();
+        if age >= max_age && std::fs::remove_dir_all(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+pub fn cleanup_stale_agy_temp_dirs_default() -> usize {
+    cleanup_stale_agy_temp_dirs(&std::env::temp_dir(), Duration::from_secs(600))
 }
 
 fn prepare_isolated_dirs(home: &Path) -> std::io::Result<PathBuf> {
@@ -144,6 +182,17 @@ pub fn extract_email_from_agy_token_json(raw: &str) -> Option<String> {
         .filter(|s| s.contains('@') && !s.is_empty())
 }
 
+pub fn extract_subject_from_agy_token_json(raw: &str) -> Option<String> {
+    let val: serde_json::Value = serde_json::from_str(raw).ok()?;
+    let id_token = val
+        .get("id_token")
+        .or_else(|| val.get("token").and_then(|t| t.get("id_token")))
+        .and_then(|v| v.as_str())?;
+    secrets::decode_jwt_claims(id_token)
+        .subject
+        .filter(|s| !s.trim().is_empty())
+}
+
 fn looks_like_token_json(raw: &str) -> bool {
     let Ok(val) = serde_json::from_str::<serde_json::Value>(raw) else {
         return false;
@@ -196,10 +245,10 @@ fn find_agy_token_file(profile_dir: &Path) -> Option<(String, String)> {
 
 /// Opens the official browser sign-in flow using an isolated temporary profile home and
 /// `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`, never touching the user's global Antigravity session.
-/// Stores the resulting token JSON encrypted inside Windows Credential Manager.
-pub async fn run_isolated_agy_login(
+/// Returns the secret without saving so callers can atomically guard persistence against
+/// concurrent deletes, unbinds, or newer login operations.
+pub async fn run_isolated_agy_login_uncommitted(
     agy_path: Option<&str>,
-    account_id: &str,
 ) -> Result<AgyProfileSecret> {
     let bin = locate_agy_binary(agy_path)
         .ok_or_else(|| anyhow!("未检测到官方 agy.exe，请先安装 Antigravity 或在设置中指定路径"))?;
@@ -268,22 +317,37 @@ pub async fn run_isolated_agy_login(
         })
         .or_else(|| extract_email_from_agy_token_json(&token_json));
 
+    let subject = extract_subject_from_agy_token_json(&token_json);
     let secret = AgyProfileSecret {
         token_filename: DEFAULT_TOKEN_FILENAME.to_string(),
         token_json,
         installation_id,
         email,
+        subject,
     };
+    Ok(secret)
+}
+
+pub async fn run_isolated_agy_login(
+    agy_path: Option<&str>,
+    account_id: &str,
+) -> Result<AgyProfileSecret> {
+    let secret = run_isolated_agy_login_uncommitted(agy_path).await?;
     secrets::save_agy_profile_secret(account_id, &secret)?;
     Ok(secret)
 }
 
 /// Polls an isolated per-account `agy` profile completely headlessly using an ephemeral temp dir
-/// that is deleted immediately on drop, persisting any refreshed token back to Windows Credential Manager.
-pub async fn fetch_via_isolated_agy_profile(
+/// that is deleted immediately on drop, persisting any refreshed token back to Windows Credential Manager
+/// only if `can_persist_secret()` still holds (preventing deleted/unbound accounts from being resurrected).
+pub async fn fetch_via_isolated_agy_profile_guarded<F>(
     agy_path: Option<&str>,
     account_id: &str,
-) -> (ServiceQuota, Option<String>) {
+    can_persist_secret: F,
+) -> (ServiceQuota, Option<String>, Option<String>)
+where
+    F: Fn() -> bool,
+{
     let now = now_unix();
     let secret = match secrets::load_agy_profile_secret(account_id) {
         Ok(Some(s)) => s,
@@ -296,6 +360,7 @@ pub async fn fetch_via_isolated_agy_profile(
                     now,
                 ),
                 None,
+                None,
             );
         }
         Err(e) => {
@@ -306,6 +371,7 @@ pub async fn fetch_via_isolated_agy_profile(
                     format!("读取独立 Antigravity 凭据失败: {e}"),
                     now,
                 ),
+                None,
                 None,
             );
         }
@@ -320,6 +386,7 @@ pub async fn fetch_via_isolated_agy_profile(
                 now,
             ),
             secret.email,
+            secret.subject,
         );
     };
 
@@ -327,6 +394,7 @@ pub async fn fetch_via_isolated_agy_profile(
         return (
             ServiceQuota::error("antigravity", "Antigravity", "并发限流器异常", now),
             secret.email,
+            secret.subject,
         );
     };
 
@@ -341,6 +409,7 @@ pub async fn fetch_via_isolated_agy_profile(
                     now,
                 ),
                 secret.email,
+                secret.subject,
             );
         }
     };
@@ -355,6 +424,7 @@ pub async fn fetch_via_isolated_agy_profile(
                     now,
                 ),
                 secret.email,
+                secret.subject,
             );
         }
     };
@@ -367,6 +437,7 @@ pub async fn fetch_via_isolated_agy_profile(
                 now,
             ),
             secret.email,
+            secret.subject,
         );
     }
 
@@ -389,6 +460,7 @@ pub async fn fetch_via_isolated_agy_profile(
                     now,
                 ),
                 secret.email,
+                secret.subject,
             );
         }
         Err(_) => {
@@ -400,12 +472,15 @@ pub async fn fetch_via_isolated_agy_profile(
                     now,
                 ),
                 secret.email,
+                secret.subject,
             );
         }
     };
 
-    // Persist rotated/refreshed token back into Windows Credential Manager before TempDirGuard drops.
+    // Persist rotated/refreshed token back into Windows Credential Manager before TempDirGuard drops,
+    // strictly guarded by `can_persist_secret()` so deleted/unbound accounts cannot be resurrected.
     let mut active_email = secret.email.clone();
+    let mut active_subject = secret.subject.clone();
     let check_paths = [
         cli_dir.join(DEFAULT_TOKEN_FILENAME),
         cli_dir.join(&secret.token_filename),
@@ -415,14 +490,20 @@ pub async fn fetch_via_isolated_agy_profile(
             if updated_raw != secret.token_json && looks_like_token_json(&updated_raw) {
                 let refreshed_email = extract_email_from_agy_token_json(&updated_raw)
                     .or_else(|| active_email.clone());
-                let updated_secret = AgyProfileSecret {
-                    token_filename: DEFAULT_TOKEN_FILENAME.to_string(),
-                    token_json: updated_raw,
-                    installation_id: secret.installation_id.clone(),
-                    email: refreshed_email.clone(),
-                };
-                if secrets::save_agy_profile_secret(account_id, &updated_secret).is_ok() {
-                    active_email = refreshed_email;
+                let refreshed_subject = extract_subject_from_agy_token_json(&updated_raw)
+                    .or_else(|| active_subject.clone());
+                if can_persist_secret() {
+                    let updated_secret = AgyProfileSecret {
+                        token_filename: DEFAULT_TOKEN_FILENAME.to_string(),
+                        token_json: updated_raw,
+                        installation_id: secret.installation_id.clone(),
+                        email: refreshed_email.clone(),
+                        subject: refreshed_subject.clone(),
+                    };
+                    if secrets::save_agy_profile_secret(account_id, &updated_secret).is_ok() {
+                        active_email = refreshed_email;
+                        active_subject = refreshed_subject;
+                    }
                 }
                 break;
             }
@@ -446,6 +527,7 @@ pub async fn fetch_via_isolated_agy_profile(
                     now,
                 ),
                 active_email,
+                active_subject,
             );
         }
         return (
@@ -460,12 +542,21 @@ pub async fn fetch_via_isolated_agy_profile(
                 now,
             ),
             active_email,
+            active_subject,
         );
     }
 
     let sq = parse_agy_usage_json(&stdout, now)
         .unwrap_or_else(|e| ServiceQuota::error("antigravity", "Antigravity", e, now));
-    (sq, active_email)
+    (sq, active_email, active_subject)
+}
+
+pub async fn fetch_via_isolated_agy_profile(
+    agy_path: Option<&str>,
+    account_id: &str,
+) -> (ServiceQuota, Option<String>) {
+    let (sq, email, _) = fetch_via_isolated_agy_profile_guarded(agy_path, account_id, || true).await;
+    (sq, email)
 }
 
 pub fn locate_agy_binary(configured: Option<&str>) -> Option<PathBuf> {
@@ -630,6 +721,8 @@ pub fn parse_agy_usage_json(raw: &str, now: i64) -> Result<ServiceQuota, String>
         credits: None,
         shared_note: None,
         fetched_at: now,
+        error_kind: None,
+        retry_after_secs: None,
     })
 }
 
@@ -769,7 +862,7 @@ mod tests {
             Some("second@example.com")
         );
 
-        let payload = URL_SAFE_NO_PAD.encode(r#"{"email":"jwt@example.com"}"#);
+        let payload = URL_SAFE_NO_PAD.encode(r#"{"email":"jwt@example.com","sub":"google-sub-42"}"#);
         let jwt = format!("hdr.{payload}.sig");
         let nested = serde_json::json!({
             "token": { "access_token": "a", "id_token": jwt }
@@ -779,6 +872,32 @@ mod tests {
             extract_email_from_agy_token_json(&nested).as_deref(),
             Some("jwt@example.com")
         );
+        assert_eq!(
+            extract_subject_from_agy_token_json(&nested).as_deref(),
+            Some("google-sub-42")
+        );
+    }
+
+    #[test]
+    fn cleans_up_only_stale_agy_temp_dirs() {
+        let root = TempDirGuard::create("qg-cleanup-root").unwrap();
+        let stale_poll = root.path().join("qg-agy-poll-old");
+        let fresh_login = root.path().join("qg-agy-login-fresh");
+        let unrelated = root.path().join("other-dir");
+        std::fs::create_dir_all(&stale_poll).unwrap();
+        std::fs::create_dir_all(&fresh_login).unwrap();
+        std::fs::create_dir_all(&unrelated).unwrap();
+
+        std::thread::sleep(Duration::from_millis(80));
+        // Recreate fresh_login so its mtime is newer than max_age.
+        std::fs::remove_dir_all(&fresh_login).unwrap();
+        std::fs::create_dir_all(&fresh_login).unwrap();
+
+        let removed = cleanup_stale_agy_temp_dirs(root.path(), Duration::from_millis(50));
+        assert_eq!(removed, 1);
+        assert!(!stale_poll.exists());
+        assert!(fresh_login.exists());
+        assert!(unrelated.exists());
     }
 
     #[test]
@@ -812,6 +931,7 @@ mod tests {
             token_json: r#"{"access_token":"tok","refresh_token":"ref"}"#.into(),
             installation_id: "inst-123".into(),
             email: Some("second@example.com".into()),
+            subject: None,
         };
         stage_isolated_token_files(dir.path(), &secret).unwrap();
         assert_eq!(

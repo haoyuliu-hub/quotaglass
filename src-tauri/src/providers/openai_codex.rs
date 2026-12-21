@@ -246,6 +246,8 @@ pub fn parse_wham_usage(raw: &str, now: i64) -> Result<(ServiceQuota, Option<Str
             "2026-12 起 ChatGPT 高级推理 / Work 与 Codex 已合并为单一共享额度池（基础 Instant 对话不计入）。".into(),
         ),
         fetched_at: now,
+        error_kind: None,
+        retry_after_secs: None,
     };
 
     Ok((shared_service, plan_label))

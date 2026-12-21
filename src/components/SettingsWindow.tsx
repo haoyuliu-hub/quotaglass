@@ -26,13 +26,19 @@ import {
   type AppSettings,
   type DashboardState,
   type DiscoveryReport,
+  MAX_BROWSER_SLOT,
   PROVIDER_CATEGORIES,
   PROVIDER_META,
   type ProviderCategory,
   type ThemeMode,
   nextNaturalAccountLabel,
 } from '../types';
-import { accountMetricLabel, applyThemeWithSuppression, quotaTone } from '../utils/format';
+import {
+  type QuotaThresholds,
+  accountMetricLabel,
+  applyThemeWithSuppression,
+  quotaTone,
+} from '../utils/format';
 import { detectProviderFromToken } from '../utils/keyDetect';
 import { ProviderGlyph } from './BrandIcons';
 import {
@@ -122,8 +128,25 @@ export function SettingsWindow() {
 
   const [tokenDrafts, setTokenDrafts] = useState<Record<string, string>>({});
   const [labelDrafts, setLabelDrafts] = useState<Record<string, string>>({});
+  const [confirmAction, setConfirmAction] = useState<{
+    id: string;
+    type: 'delete' | 'unbind';
+  } | null>(null);
+  const [pendingSlotRebind, setPendingSlotRebind] = useState<{
+    account: AccountConfig;
+    slot: number;
+    ownerLabel: string;
+  } | null>(null);
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
+
+  const thresholds = useMemo<QuotaThresholds>(
+    () => ({
+      warnPct: dashboard?.settings.low_quota_warning_pct ?? 20,
+      critPct: dashboard?.settings.low_quota_critical_pct ?? 5,
+    }),
+    [dashboard?.settings.low_quota_warning_pct, dashboard?.settings.low_quota_critical_pct],
+  );
 
   const primaryGoogleId = useMemo(() => {
     if (!dashboard) return null;
@@ -245,7 +268,6 @@ export function SettingsWindow() {
     if (!dashboard || !detectedFromPaste) return;
     const raw = sanitizeTokenInput(smartPasteDraft);
     const kind = detectedFromPaste.kind;
-    const sameKindCount = dashboard.accounts.filter((a) => a.config.kind === kind).length;
     const label = newLabel.trim() || nextNaturalAccountLabel(kind, dashboard.accounts);
     const id = `${kind}-${Date.now()}`;
     const cfg: AccountConfig = {
@@ -256,7 +278,7 @@ export function SettingsWindow() {
       plan_label: null,
       enabled: true,
       sort_order: dashboard.accounts.length,
-      google_browser_slot: kind === 'google' || kind === 'grok' ? sameKindCount : null,
+      google_browser_slot: null, // Backend allocates smallest unused slot cleanly.
       agy_mode: 'auto',
       agy_profile_dir: null,
       enable_legacy_gemini_cli: false,
@@ -424,7 +446,6 @@ export function SettingsWindow() {
 
   const handleCreateAccount = async () => {
     if (!dashboard) return;
-    const sameKindCount = dashboard.accounts.filter((a) => a.config.kind === newKind).length;
     const label = newLabel.trim() || nextNaturalAccountLabel(newKind, dashboard.accounts);
     const id = `${newKind}-${Date.now()}`;
     const cfg: AccountConfig = {
@@ -435,7 +456,7 @@ export function SettingsWindow() {
       plan_label: null,
       enabled: true,
       sort_order: dashboard.accounts.length,
-      google_browser_slot: newKind === 'google' || newKind === 'grok' ? sameKindCount : null,
+      google_browser_slot: null, // Backend allocates smallest unused slot cleanly.
       agy_mode: 'auto',
       agy_profile_dir: null,
       enable_legacy_gemini_cli: false,
@@ -461,12 +482,52 @@ export function SettingsWindow() {
     }
   };
 
-  const handleUpsertAccount = async (cfg: AccountConfig) => {
+  const handleUpsertAccount = async (cfg: AccountConfig, forceRebindSlot = false) => {
     try {
-      const updated = await invoke<DashboardState>('upsert_account', { account: cfg });
+      const updated = await invoke<DashboardState>('upsert_account', {
+        account: cfg,
+        forceRebindSlot,
+      });
       setDashboard(updated);
+      setPendingSlotRebind(null);
     } catch (e) {
       flash('err', String(e));
+    }
+  };
+
+  const handleConfirmUnbind = async (accountId: string, kind: AccountKind) => {
+    setBusyId(accountId);
+    try {
+      const updated = await invoke<DashboardState>('remove_account_credentials', {
+        accountId,
+        kind,
+        stopAutoImport: true,
+      });
+      setDashboard(updated);
+      setConfirmAction(null);
+      flash('ok', '已解除绑定并暂停该来源的自动重新导入');
+    } catch (e) {
+      flash('err', `解除绑定失败：${String(e)}`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleConfirmDelete = async (accountId: string, label: string) => {
+    setBusyId(accountId);
+    try {
+      const updated = await invoke<DashboardState>('delete_account', {
+        accountId,
+        stopAutoImport: true,
+        clearHistory: true,
+      });
+      setDashboard(updated);
+      setConfirmAction(null);
+      flash('ok', `已删除「${label}」及其本地快照与历史记录`);
+    } catch (e) {
+      flash('err', `删除失败：${String(e)}`);
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -973,6 +1034,7 @@ export function SettingsWindow() {
                                         acc.lowest_remaining != null || acc.balance_display
                                           ? 'live'
                                           : 'auth_required',
+                                        thresholds,
                                       )})`,
                                     }}
                                   />
@@ -1274,33 +1336,130 @@ export function SettingsWindow() {
                                     <select
                                       className="qg-select"
                                       style={{ padding: '2px 7px', fontSize: 11.5 }}
-                                      value={acc.config.google_browser_slot ?? 0}
-                                      onChange={(e) =>
-                                        void handleUpsertAccount({
-                                          ...acc.config,
-                                          google_browser_slot: Number(e.target.value),
-                                        })
-                                      }
+                                      value={acc.config.google_browser_slot ?? ''}
+                                      onChange={(e) => {
+                                        const rawVal = e.target.value;
+                                        if (rawVal === '') {
+                                          setPendingSlotRebind(null);
+                                          void handleUpsertAccount({
+                                            ...acc.config,
+                                            google_browser_slot: null,
+                                          });
+                                          return;
+                                        }
+                                        const chosen = Number(rawVal);
+                                        const occupant = dashboard.accounts.find(
+                                          (other) =>
+                                            other.config.id !== acc.config.id &&
+                                            other.config.kind === 'google' &&
+                                            other.config.google_browser_slot === chosen,
+                                        );
+                                        if (occupant) {
+                                          setPendingSlotRebind({
+                                            account: acc.config,
+                                            slot: chosen,
+                                            ownerLabel: occupant.config.label,
+                                          });
+                                        } else {
+                                          setPendingSlotRebind(null);
+                                          void handleUpsertAccount({
+                                            ...acc.config,
+                                            google_browser_slot: chosen,
+                                          });
+                                        }
+                                      }}
                                     >
-                                      {Array.from({ length: 10 }, (_, n) => (
-                                        <option key={n} value={n}>
-                                          槽位 /u/{n}
-                                        </option>
-                                      ))}
+                                      <option value="">未绑定网页槽位</option>
+                                      {Array.from({ length: MAX_BROWSER_SLOT + 1 }, (_, n) => {
+                                        const occupant = dashboard.accounts.find(
+                                          (other) =>
+                                            other.config.id !== acc.config.id &&
+                                            other.config.kind === 'google' &&
+                                            other.config.google_browser_slot === n,
+                                        );
+                                        return (
+                                          <option key={n} value={n}>
+                                            槽位 /u/{n}
+                                            {occupant ? `（由 ${occupant.config.label} 占用）` : ''}
+                                          </option>
+                                        );
+                                      })}
                                     </select>
                                   </div>
+                                  {dashboard.slot_conflicts?.some((c) =>
+                                    c.account_ids.includes(acc.config.id),
+                                  ) && (
+                                    <div
+                                      style={{
+                                        padding: '7px 10px',
+                                        borderRadius: 7,
+                                        background: 'rgba(248, 113, 113, 0.12)',
+                                        border: '0.5px solid var(--quota-crit)',
+                                        fontSize: 11,
+                                        color: 'var(--quota-crit)',
+                                        lineHeight: 1.5,
+                                      }}
+                                    >
+                                      检测到网页槽位冲突：请为冲突账号选择不同的 /u/N 槽位或解绑其中一个（不会自动覆盖您的名称）。
+                                    </div>
+                                  )}
+                                  {pendingSlotRebind?.account.id === acc.config.id && (
+                                    <div
+                                      style={{
+                                        padding: '8px 10px',
+                                        borderRadius: 7,
+                                        background: 'var(--glass-surface)',
+                                        border: '0.5px solid var(--quota-warn)',
+                                        fontSize: 11.5,
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'space-between',
+                                        gap: 8,
+                                        flexWrap: 'wrap',
+                                      }}
+                                    >
+                                      <span>
+                                        槽位 /u/{pendingSlotRebind.slot} 正被「{pendingSlotRebind.ownerLabel}」占用，确认换绑到当前账号？
+                                      </span>
+                                      <div style={{ display: 'flex', gap: 6 }}>
+                                        <Button
+                                          size="sm"
+                                          variant="filled"
+                                          className="qg-primary-btn"
+                                          onClick={() =>
+                                            void handleUpsertAccount(
+                                              {
+                                                ...pendingSlotRebind.account,
+                                                google_browser_slot: pendingSlotRebind.slot,
+                                              },
+                                              true,
+                                            )
+                                          }
+                                        >
+                                          确认换绑
+                                        </Button>
+                                        <Button size="sm" onClick={() => setPendingSlotRebind(null)}>
+                                          取消
+                                        </Button>
+                                      </div>
+                                    </div>
+                                  )}
                                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                                     <Button
                                       size="sm"
+                                      disabled={acc.config.google_browser_slot == null}
                                       icon={<ExternalLink size={12.5} />}
-                                      onClick={() =>
+                                      onClick={() => {
+                                        if (acc.config.google_browser_slot == null) return;
                                         void handleOpenExternal(
-                                          `https://gemini.google.com/u/${acc.config.google_browser_slot ?? 0}`,
+                                          `https://gemini.google.com/u/${acc.config.google_browser_slot}`,
                                           true,
-                                        )
-                                      }
+                                        );
+                                      }}
                                     >
-                                      打开 /u/{acc.config.google_browser_slot ?? 0} 自动拉取
+                                      {acc.config.google_browser_slot != null
+                                        ? `打开 /u/${acc.config.google_browser_slot} 自动拉取`
+                                        : '请先绑定槽位'}
                                     </Button>
                                     <Button
                                       size="sm"
@@ -1606,41 +1765,96 @@ export function SettingsWindow() {
                                     </Button>
                                   )}
                                 </div>
+                                {kind === 'grok' && (
+                                  <div style={{ fontSize: 11, color: 'var(--text-tertiary)', lineHeight: 1.5 }}>
+                                    {acc.config.google_browser_slot === 0
+                                      ? '网页桥接回退已绑定到此账号（槽位 0）。Grok 网页桥接当前仅支持 1 个浏览器会话；如需监控更多 Grok 账号，请使用独立 API Token。'
+                                      : 'Grok 网页桥接仅支持单个浏览器会话（槽位 0）；此账号请配置独立 Token 或 ~/.grok/auth.json。'}
+                                  </div>
+                                )}
                               </div>
                             )}
 
                             <div
                               style={{
                                 display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'flex-end',
-                                gap: 4,
+                                flexDirection: 'column',
+                                gap: 8,
                                 paddingTop: 6,
                                 borderTop: '0.5px solid var(--glass-border-subtle)',
                               }}
                             >
-                              {acc.connected && (
-                                <button
-                                  type="button"
-                                  className="qg-ghost-danger"
-                                  onClick={() =>
-                                    void invoke('remove_account_credentials', {
-                                      accountId: acc.config.id,
-                                      kind: acc.config.kind,
-                                    })
-                                  }
+                              {confirmAction?.id === acc.config.id ? (
+                                <div
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    gap: 8,
+                                    flexWrap: 'wrap',
+                                    padding: '7px 10px',
+                                    borderRadius: 8,
+                                    background: 'rgba(248, 113, 113, 0.08)',
+                                    border: '0.5px solid var(--quota-crit)',
+                                    fontSize: 11.5,
+                                  }}
                                 >
-                                  解除绑定
-                                </button>
+                                  <span style={{ color: 'var(--text-primary)' }}>
+                                    {confirmAction.type === 'delete'
+                                      ? '确认删除？将清除凭据、缓存与历史记录，并停止自动重新导入该来源。'
+                                      : '确认解除绑定？将清除本地凭据与缓存，并暂停自动重新导入（可手动「扫描本机」恢复）。'}
+                                  </span>
+                                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                                    <Button
+                                      size="sm"
+                                      disabled={isBusy}
+                                      onClick={() =>
+                                        confirmAction.type === 'delete'
+                                          ? void handleConfirmDelete(acc.config.id, acc.config.label)
+                                          : void handleConfirmUnbind(acc.config.id, acc.config.kind)
+                                      }
+                                    >
+                                      {confirmAction.type === 'delete' ? '确认删除' : '确认解绑'}
+                                    </Button>
+                                    <Button size="sm" onClick={() => setConfirmAction(null)}>
+                                      取消
+                                    </Button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'flex-end',
+                                    gap: 4,
+                                  }}
+                                >
+                                  {acc.connected && (
+                                    <button
+                                      type="button"
+                                      className="qg-ghost-danger"
+                                      disabled={isBusy}
+                                      onClick={() =>
+                                        setConfirmAction({ id: acc.config.id, type: 'unbind' })
+                                      }
+                                    >
+                                      解除绑定
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="qg-ghost-danger"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      setConfirmAction({ id: acc.config.id, type: 'delete' })
+                                    }
+                                  >
+                                    <Trash2 size={12.5} />
+                                    删除
+                                  </button>
+                                </div>
                               )}
-                              <button
-                                type="button"
-                                className="qg-ghost-danger"
-                                onClick={() => void invoke('delete_account', { accountId: acc.config.id })}
-                              >
-                                <Trash2 size={12.5} />
-                                删除
-                              </button>
                             </div>
                           </div>
                         </LiquidDisclosure>
@@ -1719,6 +1933,41 @@ export function SettingsWindow() {
                       </div>
                     </div>
                   </LiquidDisclosure>
+                  {(dashboard.ignored_discovery_sources?.length ?? 0) > 0 && (
+                    <>
+                      <div className="qg-inset-divider-full" />
+                      <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <div style={{ fontSize: 12.5, fontWeight: 560, color: 'var(--text-primary)' }}>
+                          已忽略的自动发现来源 ({dashboard.ignored_discovery_sources!.length})
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          {dashboard.ignored_discovery_sources!.map((src) => (
+                            <div
+                              key={src}
+                              style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 11.5 }}
+                            >
+                              <code style={{ color: 'var(--text-secondary)' }}>{src}</code>
+                              <Button
+                                size="sm"
+                                onClick={() =>
+                                  void invoke<DashboardState>('restore_ignored_discovery_source', {
+                                    sourceKey: src,
+                                  })
+                                    .then((updated) => {
+                                      setDashboard(updated);
+                                      flash('ok', `已恢复自动发现来源：${src}`);
+                                    })
+                                    .catch((e) => flash('err', String(e)))
+                                }
+                              >
+                                恢复
+                              </Button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </div>
               </>
             )}
@@ -1825,6 +2074,28 @@ export function SettingsWindow() {
                       onChange={(v) => void updateSettings({ click_through: v })}
                     />
                   </div>
+                  <div className="qg-inset-divider-full" />
+                  <div style={{ padding: '12px 16px' }}>
+                    <SettingToggle
+                      label="隐私演示模式（隐藏邮箱、余额与标签）"
+                      checked={Boolean(dashboard.settings.privacy_mode)}
+                      onChange={(v) => void updateSettings({ privacy_mode: v })}
+                    />
+                  </div>
+                  <div className="qg-inset-divider-full" />
+                  <div style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13 }}>
+                    <span>多屏 / 异常位置恢复</span>
+                    <Button
+                      size="sm"
+                      onClick={() =>
+                        void invoke('rescue_island_window')
+                          .then(() => flash('ok', '已将悬浮窗重置到主屏顶部'))
+                          .catch((e) => flash('err', String(e)))
+                      }
+                    >
+                      找回悬浮窗
+                    </Button>
+                  </div>
                 </div>
 
                 <div className="qg-section-label">本地工具</div>
@@ -1873,6 +2144,54 @@ export function SettingsWindow() {
                       onChange={(v) => void updateSettings({ autostart: v })}
                     />
                   </div>
+                  <div className="qg-inset-divider-full" />
+                  <div style={{ padding: '12px 16px' }}>
+                    <SettingToggle
+                      label="暂停自动采集（仅保留手动刷新）"
+                      checked={Boolean(dashboard.settings.pause_polling)}
+                      onChange={(v) => void updateSettings({ pause_polling: v })}
+                    />
+                  </div>
+                  <div className="qg-inset-divider-full" />
+                  <div style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13 }}>
+                    <span>历史记录保留</span>
+                    <SegmentedControl
+                      aria-label="历史记录保留"
+                      items={[
+                        { value: '0', label: '仅最新' },
+                        { value: '7', label: '7 天' },
+                        { value: '30', label: '30 天' },
+                      ]}
+                      value={String(dashboard.settings.history_retention_days ?? 30)}
+                      onValueChange={(v) => void updateSettings({ history_retention_days: Number(v) })}
+                    />
+                  </div>
+                  <div className="qg-inset-divider-full" />
+                  <div style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', fontSize: 13 }}>
+                    <span>数据管理</span>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <Button
+                        size="sm"
+                        onClick={() =>
+                          void invoke<string>('export_safe_preferences')
+                            .then((json) => handleCopyText(json, '已复制脱敏偏好配置 JSON'))
+                            .catch((e) => flash('err', String(e)))
+                        }
+                      >
+                        导出偏好
+                      </Button>
+                      <Button
+                        size="sm"
+                        onClick={() =>
+                          void invoke<number>('clear_quota_history')
+                            .then((n) => flash('ok', `已清空 ${n} 条历史记录`))
+                            .catch((e) => flash('err', String(e)))
+                        }
+                      >
+                        清空历史
+                      </Button>
+                    </div>
+                  </div>
                 </div>
 
                 <div className="qg-section-label">提醒通知</div>
@@ -1885,33 +2204,52 @@ export function SettingsWindow() {
                     />
                   </div>
                   <div className="qg-inset-divider-full" />
-                  <div style={{ padding: '12px 16px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                    <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-secondary)' }}>
-                      预警阈值 (%)
-                      <input
-                        className="qg-input tabular-nums"
-                        type="number"
-                        min={5}
-                        max={60}
-                        value={dashboard.settings.low_quota_warning_pct}
-                        onChange={(e) =>
-                          void updateSettings({ low_quota_warning_pct: Number(e.target.value) })
-                        }
-                      />
-                    </label>
-                    <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-secondary)' }}>
-                      危急阈值 (%)
-                      <input
-                        className="qg-input tabular-nums"
-                        type="number"
-                        min={1}
-                        max={25}
-                        value={dashboard.settings.low_quota_critical_pct}
-                        onChange={(e) =>
-                          void updateSettings({ low_quota_critical_pct: Number(e.target.value) })
-                        }
-                      />
-                    </label>
+                  <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                      <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-secondary)' }}>
+                        预警阈值 (%)
+                        <input
+                          className="qg-input tabular-nums"
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={dashboard.settings.low_quota_warning_pct}
+                          onChange={(e) => {
+                            const raw = Number(e.target.value);
+                            if (!Number.isFinite(raw)) return;
+                            const warn = Math.max(0, Math.min(100, Math.round(raw)));
+                            const crit = Math.min(dashboard.settings.low_quota_critical_pct, warn);
+                            void updateSettings({
+                              low_quota_warning_pct: warn,
+                              low_quota_critical_pct: crit,
+                            });
+                          }}
+                        />
+                      </label>
+                      <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-secondary)' }}>
+                        危急阈值 (%)
+                        <input
+                          className="qg-input tabular-nums"
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={dashboard.settings.low_quota_critical_pct}
+                          onChange={(e) => {
+                            const raw = Number(e.target.value);
+                            if (!Number.isFinite(raw)) return;
+                            const crit = Math.max(0, Math.min(100, Math.round(raw)));
+                            const warn = Math.max(dashboard.settings.low_quota_warning_pct, crit);
+                            void updateSettings({
+                              low_quota_critical_pct: crit,
+                              low_quota_warning_pct: warn,
+                            });
+                          }}
+                        />
+                      </label>
+                    </div>
+                    <div style={{ fontSize: 11, color: 'var(--text-tertiary)', lineHeight: 1.45 }}>
+                      圆环、进度条、托盘图标颜色与系统通知共用此阈值（需满足 0 ≤ 危急 ≤ 预警 ≤ 100）。
+                    </div>
                   </div>
                   <div className="qg-inset-divider-full" />
                   <div style={{ padding: '12px 16px' }}>
@@ -2007,7 +2345,7 @@ export function SettingsWindow() {
                   关于
                 </h1>
                 <div className="qg-inset-group" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div style={{ fontSize: 15, fontWeight: 680 }}>QuotaGlass v0.8.1</div>
+                  <div style={{ fontSize: 15, fontWeight: 680 }}>QuotaGlass v0.9.0</div>
                   <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.6 }}>
                     Windows 11 液态玻璃多 AI 额度监控悬浮组件，支持 24 类主流 AI 协议（含 Meta Muse Code、Cue / Manus、Poe、xAI API、ElevenLabs 等）与通用中转 / 自定义 JSON 接口，基于 Tauri 2、Rust、React 19、Motion 与 Glisse 构建，MIT 开源许可。所有凭证仅存储于 Windows 凭据管理器。
                   </p>

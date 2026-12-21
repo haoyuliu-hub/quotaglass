@@ -138,6 +138,8 @@ fn build_spend_service_quota(
         }),
         shared_note,
         fetched_at: now,
+        error_kind: None,
+        retry_after_secs: None,
     }
 }
 
@@ -189,6 +191,8 @@ pub fn parse_siliconflow_info(
             }),
             shared_note: Some(note),
             fetched_at: now,
+            error_kind: None,
+            retry_after_secs: None,
         },
         email,
     ))
@@ -261,6 +265,8 @@ pub fn parse_one_api_billing(
         }),
         shared_note: Some("通过 OpenAI 兼容 Billing 接口获取。".into()),
         fetched_at: now,
+        error_kind: None,
+        retry_after_secs: None,
     })
 }
 
@@ -314,6 +320,8 @@ pub fn parse_one_api_self(raw: &str, label: &str, now: i64) -> Result<ServiceQuo
         }),
         shared_note: Some("通过 One-API / New-API /api/user/self 获取（按 500k = $1 换算）。".into()),
         fetched_at: now,
+        error_kind: None,
+        retry_after_secs: None,
     })
 }
 
@@ -515,6 +523,8 @@ pub fn parse_deepseek_balance(raw: &str, now: i64) -> Result<ServiceQuota> {
         }),
         shared_note: Some("API 按量计费账户，展示真实剩余金额（不虚构百分比）。".into()),
         fetched_at: now,
+        error_kind: None,
+        retry_after_secs: None,
     })
 }
 
@@ -573,6 +583,8 @@ pub fn parse_openrouter_credits(raw: &str, now: i64) -> Result<ServiceQuota> {
         }),
         shared_note: None,
         fetched_at: now,
+        error_kind: None,
+        retry_after_secs: None,
     })
 }
 
@@ -607,6 +619,8 @@ pub fn parse_moonshot_balance(raw: &str, currency: &str, now: i64) -> Result<Ser
         }),
         shared_note: Some("API 按量计费账户，展示真实可用余额。".into()),
         fetched_at: now,
+        error_kind: None,
+        retry_after_secs: None,
     })
 }
 
@@ -674,6 +688,8 @@ pub fn parse_custom_quota(
         credits,
         shared_note: None,
         fetched_at: now,
+        error_kind: None,
+        retry_after_secs: None,
     })
 }
 
@@ -911,6 +927,8 @@ pub fn parse_manus_credits(raw: &str, now: i64) -> Result<ServiceQuota> {
         }),
         shared_note: note,
         fetched_at: now,
+        error_kind: None,
+        retry_after_secs: None,
     })
 }
 
@@ -941,6 +959,8 @@ pub fn parse_poe_balance(raw: &str, now: i64) -> Result<ServiceQuota> {
         }),
         shared_note: None,
         fetched_at: now,
+        error_kind: None,
+        retry_after_secs: None,
     })
 }
 
@@ -977,6 +997,8 @@ pub fn parse_xai_prepaid_balance(raw: &str, now: i64) -> Result<ServiceQuota> {
         }),
         shared_note: Some("来自 xAI Management API（独立于 SuperGrok / Grok Build 订阅额度）。".into()),
         fetched_at: now,
+        error_kind: None,
+        retry_after_secs: None,
     })
 }
 
@@ -1039,6 +1061,8 @@ pub fn parse_elevenlabs_subscription(raw: &str, now: i64) -> Result<ServiceQuota
         }),
         shared_note: tier.map(|t| format!("当前档位：{t} · 已用 {used:.0} / {limit:.0} 字。")),
         fetched_at: now,
+        error_kind: None,
+        retry_after_secs: None,
     })
 }
 

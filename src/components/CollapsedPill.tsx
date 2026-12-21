@@ -1,24 +1,31 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Glass } from 'glisse';
-import { Lock, WifiOff } from 'lucide-react';
+import { AlertTriangle, Lock, WifiOff } from 'lucide-react';
 import { motion } from 'motion/react';
 import { type AccountState, type DockEdge, PROVIDER_META } from '../types';
 import {
+  DEFAULT_QUOTA_THRESHOLDS,
+  type QuotaThresholds,
   extractAccountRings,
   formatAccountRingTooltip,
+  isAccountCritical,
 } from '../utils/format';
 import { ProviderGlyph } from './BrandIcons';
 import { QuotaRing } from './QuotaRing';
 
 interface CollapsedPillProps {
   accounts: AccountState[];
+  thresholds?: QuotaThresholds;
   dockedEdge: DockEdge | null;
   clickThrough: boolean;
   isOffline: boolean;
+  degradedCount?: number;
+  privacyMode?: boolean;
   isRefreshing: boolean;
   isDragging: boolean;
   lastGlobalRefresh: number | null;
   onExpand: () => void;
+  onRequestRefresh?: () => void;
   onPillMouseEnter: () => void;
   onPillMouseLeave: () => void;
   onPointerDownDrag: (e: React.PointerEvent) => void;
@@ -26,50 +33,75 @@ interface CollapsedPillProps {
 
 export function CollapsedPill({
   accounts,
+  thresholds = DEFAULT_QUOTA_THRESHOLDS,
   dockedEdge,
   clickThrough,
   isOffline,
+  degradedCount = 0,
+  privacyMode = false,
   isRefreshing,
   isDragging,
   lastGlobalRefresh,
   onExpand,
+  onRequestRefresh,
   onPillMouseEnter,
   onPillMouseLeave,
   onPointerDownDrag,
 }: CollapsedPillProps) {
   const [nowUnix, setNowUnix] = useState(() => Math.floor(Date.now() / 1000));
+  const lastPastResetRefreshRef = useRef(0);
   useEffect(() => {
-    const id = window.setInterval(() => setNowUnix(Math.floor(Date.now() / 1000)), 60_000);
+    const id = window.setInterval(() => setNowUnix(Math.floor(Date.now() / 1000)), 30_000);
     return () => window.clearInterval(id);
   }, []);
 
   const isVertical = dockedEdge === 'left' || dockedEdge === 'right';
   const effectiveNow = lastGlobalRefresh ? Math.max(nowUnix, lastGlobalRefresh) : nowUnix;
 
-  // Tier 0: active quota accounts (lowest % first), Tier 1: balance-only connected, Tier 2: inactive.
+  // Tier 0: active non-past-reset live/cached accounts (lowest risk % first),
+  // Tier 1: balance-only connected, Tier 2: inactive or waiting for reset refresh.
   const enriched = accounts
-    .map((account) => ({ account, summary: extractAccountRings(account) }))
+    .map((account, originalIndex) => ({
+      account,
+      originalIndex,
+      summary: extractAccountRings(account, effectiveNow),
+    }))
     .sort((a, b) => {
-      const rank = (m: typeof a.summary.mode) =>
-        m === 'dual' || m === 'single' ? 0 : m === 'balance' ? 1 : 2;
-      const ra = rank(a.summary.mode);
-      const rb = rank(b.summary.mode);
+      const rank = (s: typeof a.summary) =>
+        s.riskPercent != null
+          ? 0
+          : s.referencePercent != null
+            ? 1
+            : s.mode === 'balance'
+              ? 2
+              : 3;
+      const ra = rank(a.summary);
+      const rb = rank(b.summary);
       if (ra !== rb) return ra - rb;
       if (ra === 0) {
-        const av = a.summary.worstPercent ?? 101;
-        const bv = b.summary.worstPercent ?? 101;
+        const av = a.summary.riskPercent ?? 101;
+        const bv = b.summary.riskPercent ?? 101;
+        if (av !== bv) return av - bv;
+      } else if (ra === 1) {
+        const av = a.summary.referencePercent ?? 101;
+        const bv = b.summary.referencePercent ?? 101;
         if (av !== bv) return av - bv;
       }
       return a.account.config.sort_order - b.account.config.sort_order;
     });
 
-  const hasCrit = enriched.some(
-    (e) =>
-      e.summary.worstPercent != null &&
-      e.summary.worstPercent <= 10 &&
-      (e.summary.status === 'live' || e.summary.status === 'cached'),
-  );
-  const hasConnected = enriched.some((e) => e.summary.mode !== 'inactive');
+  // Trigger at most one rate-limited refresh per 60s when a live window crosses its reset point.
+  const hasLivePastReset = enriched.some((e) => e.summary.hasPastReset && !e.summary.hasExpiredCache);
+  useEffect(() => {
+    if (!hasLivePastReset || isRefreshing || !onRequestRefresh) return;
+    if (Date.now() - lastPastResetRefreshRef.current < 60_000) return;
+    lastPastResetRefreshRef.current = Date.now();
+    onRequestRefresh();
+  }, [hasLivePastReset, isRefreshing, onRequestRefresh]);
+
+  const critLimit = Math.max(0, Math.min(100, thresholds.critPct));
+  const hasCrit = enriched.some((e) => isAccountCritical(e.summary, thresholds));
+  const hasConnected = enriched.some((e) => e.summary.mode !== 'inactive' || e.summary.hasPastReset);
 
   const statusDotColor = isRefreshing
     ? 'var(--accent-focus)'
@@ -129,16 +161,20 @@ export function CollapsedPill({
             boxShadow: outerShadow,
           }}
         >
-          {shown.map(({ account, summary }) => {
+          {shown.map(({ account, originalIndex, summary }) => {
             const isDual = summary.mode === 'dual';
             return (
               <div
                 key={account.config.id}
                 className="qg-pill-ring-item"
-                title={formatAccountRingTooltip(account, summary, effectiveNow)}
+                title={formatAccountRingTooltip(account, summary, effectiveNow, {
+                  privacyMode,
+                  index: originalIndex,
+                })}
               >
                 <QuotaRing
                   summary={summary}
+                  thresholds={thresholds}
                   accentColor={PROVIDER_META[account.config.kind].accent}
                   size={26}
                   showCachedDot
@@ -174,7 +210,13 @@ export function CollapsedPill({
           )}
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, marginTop: 1 }}>
             {clickThrough && <Lock size={10} className="tone-warn" aria-label="穿透模式已开启" />}
-            {isOffline && <WifiOff size={10} className="tone-warn" aria-label="离线模式" />}
+            {isOffline ? (
+              <WifiOff size={10} className="tone-warn" aria-label="离线模式" />
+            ) : degradedCount > 0 ? (
+              <span title={`${degradedCount} 项暂未更新`}>
+                <AlertTriangle size={10} className="tone-warn" aria-label={`${degradedCount} 项暂未更新`} />
+              </span>
+            ) : null}
             <span
               className={isRefreshing ? 'qg-live-pulse' : undefined}
               style={{
@@ -241,16 +283,20 @@ export function CollapsedPill({
               QuotaGlass · 点击添加
             </span>
           ) : (
-            shown.map(({ account, summary }) => {
+            shown.map(({ account, originalIndex, summary }) => {
               const isDual = summary.mode === 'dual';
               return (
                 <div
                   key={account.config.id}
                   className="qg-pill-ring-item"
-                  title={formatAccountRingTooltip(account, summary, effectiveNow)}
+                  title={formatAccountRingTooltip(account, summary, effectiveNow, {
+                    privacyMode,
+                    index: originalIndex,
+                  })}
                 >
                   <QuotaRing
                     summary={summary}
+                    thresholds={thresholds}
                     accentColor={PROVIDER_META[account.config.kind].accent}
                     size={28}
                     showCachedDot
@@ -292,7 +338,13 @@ export function CollapsedPill({
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginLeft: 1, flexShrink: 0 }}>
           {clickThrough && <Lock size={10.5} className="tone-warn" aria-label="穿透模式已开启" />}
-          {isOffline && <WifiOff size={10.5} className="tone-warn" aria-label="离线模式" />}
+          {isOffline ? (
+            <WifiOff size={10.5} className="tone-warn" aria-label="离线模式" />
+          ) : degradedCount > 0 ? (
+            <span title={`${degradedCount} 项暂未更新`}>
+              <AlertTriangle size={10.5} className="tone-warn" aria-label={`${degradedCount} 项暂未更新`} />
+            </span>
+          ) : null}
           <span
             className={isRefreshing ? 'qg-live-pulse' : undefined}
             title={
@@ -301,8 +353,10 @@ export function CollapsedPill({
                 : isOffline
                   ? '离线缓存模式'
                   : hasCrit
-                    ? '有账号剩余额度低于 10%'
-                    : '点击展开，拖动移动位置'
+                    ? `有账号实时剩余额度低于 ${critLimit}%`
+                    : degradedCount > 0
+                      ? `${degradedCount} 项暂未更新（其余正常）`
+                      : '点击展开，拖动移动位置'
             }
             style={{
               width: 5.5,

@@ -121,6 +121,8 @@ pub fn parse_claude_usage(raw: &str, now: i64) -> Result<ServiceQuota> {
         credits: None,
         shared_note: Some("Claude Pro / Max 与 Claude Code CLI 共享 5h / 7d 订阅窗口。".into()),
         fetched_at: now,
+        error_kind: None,
+        retry_after_secs: None,
     })
 }
 

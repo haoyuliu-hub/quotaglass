@@ -132,6 +132,67 @@ impl DockManager {
         self.inner.lock().map(|s| s.manually_hidden).unwrap_or(false)
     }
 
+    pub fn rescue_to_primary_monitor(
+        &self,
+        app: &AppHandle,
+        account_count: usize,
+        click_through: bool,
+        is_offline: bool,
+    ) -> Option<(i32, i32, Option<DockEdge>)> {
+        let window = app.get_webview_window("island")?;
+        if let Ok(mut s) = self.inner.lock() {
+            s.manually_hidden = false;
+            s.hidden_by_fullscreen = false;
+            s.expanded = false;
+            s.docked_edge = Some(DockEdge::Top);
+            s.pill_account_count = account_count;
+            s.pill_click_through = click_through;
+            s.pill_is_offline = is_offline;
+        }
+        let hwnd = Self::get_hwnd(&window);
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let work = window
+            .primary_monitor()
+            .ok()
+            .flatten()
+            .map(|m| {
+                let p = m.position();
+                let sz = m.size();
+                PhysicalRect {
+                    x: p.x,
+                    y: p.y,
+                    width: sz.width as i32,
+                    height: sz.height as i32,
+                }
+            })
+            .unwrap_or(PhysicalRect {
+                x: 0,
+                y: 0,
+                width: (1920.0 * scale) as i32,
+                height: (1040.0 * scale) as i32,
+            });
+        let (lw, lh) = pill_dimensions_for_accounts(
+            Some(DockEdge::Top),
+            account_count,
+            click_through,
+            is_offline,
+        );
+        let (pw, ph) = ((lw * scale).round() as i32, (lh * scale).round() as i32);
+        let inset = (EDGE_INSET_LOGICAL * scale).round() as i32;
+        let x = work.x + (work.width - pw) / 2;
+        let y = work.y + inset + 6;
+        self.mark_programmatic_move();
+        apply_bounds(&window, hwnd, x, y, pw, ph);
+        let _ = window.show();
+        let _ = window.set_always_on_top(true);
+        if let Ok(mut s) = self.inner.lock() {
+            s.anchor_center = Some((x + pw / 2, y + ph / 2));
+        }
+        let _ = app.emit("island-expanded-changed", false);
+        let _ = app.emit("dock-edge-changed", Some(DockEdge::Top));
+        Some((x, y, Some(DockEdge::Top)))
+    }
+
     pub fn mark_programmatic_move(&self) {
         if let Ok(mut s) = self.inner.lock() {
             s.last_programmatic_move = Some(Instant::now());

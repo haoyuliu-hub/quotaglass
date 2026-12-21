@@ -3,12 +3,15 @@ import { type AccountKind, type AccountState, PROVIDER_META, nextNaturalAccountL
 import { detectProviderFromToken } from './keyDetect';
 import {
   accountMetricLabel,
+  displayAccountLabel,
+  displayBalance,
   extractAccountRings,
   filterAccounts,
   formatAccountRingTooltip,
   formatCountdown,
   formatPercent,
   formatRelativeTime,
+  isAccountCritical,
   provenanceLabel,
   quotaTone,
 } from './format';
@@ -40,10 +43,13 @@ const mockAccount = (id: string, kind: AccountState['config']['kind'], label: st
 });
 
 describe('format and multi-account helpers', () => {
-  it('maps quota percentages to semantic tones', () => {
+  it('maps quota percentages to semantic tones with default and custom thresholds', () => {
     expect(quotaTone(85, 'live')).toBe('ok');
-    expect(quotaTone(22, 'live')).toBe('warn');
+    expect(quotaTone(20, 'live')).toBe('warn');
     expect(quotaTone(5, 'live')).toBe('crit');
+    expect(quotaTone(8, 'live')).toBe('warn');
+    expect(quotaTone(8, 'live', { warnPct: 25, critPct: 10 })).toBe('crit');
+    expect(quotaTone(12, 'live', { warnPct: 25, critPct: 10 })).toBe('warn');
     expect(quotaTone(85, 'unavailable')).toBe('muted');
   });
 
@@ -163,15 +169,17 @@ describe('format and multi-account helpers', () => {
         ],
       },
     ];
-    const sumDual = extractAccountRings(dual);
+    const sumDual = extractAccountRings(dual, 1000);
     expect(sumDual.mode).toBe('dual');
     expect(sumDual.outer?.label).toBe('5h');
     expect(sumDual.outer?.percent).toBe(82);
     expect(sumDual.inner?.label).toBe('周');
     expect(sumDual.inner?.percent).toBe(72);
+    expect(sumDual.accountLowestPercent).toBe(15);
     const tip = formatAccountRingTooltip(dual, sumDual, 1000);
     expect(tip).toContain('外圈 5h: 82%');
     expect(tip).toContain('内圈 周度: 72%');
+    expect(tip).toContain('优先注意 (30天 MCP): 15%');
 
     const single = mockAccount('gr1', 'grok', 'Grok', 90);
     single.services = [
@@ -190,7 +198,7 @@ describe('format and multi-account helpers', () => {
         ],
       },
     ];
-    expect(extractAccountRings(single).mode).toBe('single');
+    expect(extractAccountRings(single, 1000).mode).toBe('single');
 
     const bal = mockAccount('ds1', 'deep_seek', 'DeepSeek', null, '¥42.50');
     expect(extractAccountRings(bal).mode).toBe('balance');
@@ -198,5 +206,170 @@ describe('format and multi-account helpers', () => {
     const off = mockAccount('c1', 'claude', 'Claude', null);
     off.connected = false;
     expect(extractAccountRings(off).mode).toBe('inactive');
+  });
+
+  it('keeps per-ring live/cached status, daily windows, and expired cache flags exact', () => {
+    const mixed = mockAccount('g1', 'google', 'Gemini', 3);
+    mixed.services = [
+      {
+        service_id: 'antigravity',
+        display_name: 'Antigravity',
+        status: 'live',
+        provenance: 'local_cli',
+        status_reason: null,
+        fetched_at: 2000,
+        models: [],
+        credits: null,
+        shared_note: null,
+        windows: [
+          { id: 'agy_5h', label: '5小时额度', remaining_percent: 80, used_percent: 20, window_seconds: 18_000, resets_at: 20_000, is_shared: false },
+        ],
+      },
+      {
+        service_id: 'gemini_web',
+        display_name: 'Gemini App / 网页端',
+        status: 'cached',
+        provenance: 'browser_bridge',
+        status_reason: null,
+        fetched_at: 1400,
+        models: [],
+        credits: null,
+        shared_note: null,
+        windows: [
+          { id: 'web_7d', label: '7天窗口', remaining_percent: 3, used_percent: 97, window_seconds: 604_800, resets_at: 600_000, is_shared: false },
+        ],
+      },
+    ];
+    const mixedSum = extractAccountRings(mixed, 2000);
+    expect(mixedSum.mode).toBe('dual');
+    expect(mixedSum.outer?.status).toBe('live');
+    expect(mixedSum.inner?.status).toBe('cached');
+    expect(mixedSum.hasCachedRing).toBe(true);
+    expect(mixedSum.status).toBe('cached');
+    const mixedTip = formatAccountRingTooltip(mixed, mixedSum, 2000);
+    expect(mixedTip).toContain('Antigravity');
+    expect(mixedTip).toContain('Gemini App / 网页端');
+    expect(mixedTip).toContain('[缓存·10 分钟前]');
+
+    // Live 5h (80%) + live 24h (3%) must surface 24h's own label and reset time, NOT 5h's.
+    const dailyAcc = mockAccount('d1', 'custom', 'Daily', 3);
+    dailyAcc.services = [
+      {
+        service_id: 'svc_a',
+        display_name: 'Svc A',
+        status: 'live',
+        provenance: 'official_api',
+        status_reason: null,
+        fetched_at: 2000,
+        models: [],
+        credits: null,
+        shared_note: null,
+        windows: [
+          { id: 'w5', label: '5小时窗口', remaining_percent: 80, used_percent: 20, window_seconds: 18_000, resets_at: 18_000, is_shared: false },
+          { id: 'w24', label: '24小时窗口', remaining_percent: 3, used_percent: 97, window_seconds: 86_400, resets_at: 86_400, is_shared: false },
+        ],
+      },
+    ];
+    const dailySum = extractAccountRings(dailyAcc, 2000);
+    expect(dailySum.mode).toBe('single');
+    expect(dailySum.outer?.percent).toBe(3);
+    expect(dailySum.outer?.label).toBe('24h');
+    expect(dailySum.outer?.sourceLabel).toBe('24小时窗口');
+    expect(dailySum.outer?.resetsAt).toBe(86_400);
+
+    // Cached window past resets_at must be flagged as expired cache.
+    const expiredAcc = mockAccount('e1', 'open_ai', 'ChatGPT', 20);
+    expiredAcc.services = [
+      {
+        service_id: 'openai_shared',
+        display_name: 'ChatGPT',
+        status: 'cached',
+        provenance: 'official_api',
+        status_reason: null,
+        fetched_at: 1000,
+        models: [],
+        credits: null,
+        shared_note: null,
+        windows: [
+          { id: 'w5', label: '5小时窗口', remaining_percent: 20, used_percent: 80, window_seconds: 18_000, resets_at: 1500, is_shared: true },
+        ],
+      },
+    ];
+    const expSum = extractAccountRings(expiredAcc, 2000);
+    expect(expSum.hasExpiredCache).toBe(true);
+    expect(expSum.riskPercent).toBeNull();
+    expect(isAccountCritical(expSum, { warnPct: 20, critPct: 5 })).toBe(false);
+    expect(formatAccountRingTooltip(expiredAcc, expSum, 2000)).toContain('已过重置点');
+  });
+
+  it('aligns pill risk judgment across all 5 second-round review scenarios and privacy masking', () => {
+    const mkSvc = (status: 'live' | 'cached', hours: number, pct: number, resetsAt = 2000) => ({
+      service_id: `svc_${hours}_${status}`,
+      display_name: 'Sim',
+      status,
+      provenance: 'official_api' as const,
+      status_reason: null,
+      fetched_at: 1000,
+      models: [],
+      credits: null,
+      shared_note: null,
+      windows: [
+        {
+          id: `w_${hours}`,
+          label: `${hours}h`,
+          remaining_percent: pct,
+          used_percent: 100 - pct,
+          window_seconds: hours * 3600,
+          resets_at: resetsAt,
+          is_shared: false,
+        },
+      ],
+    });
+    const th = { warnPct: 20, critPct: 5 };
+
+    // Case 3: live 5h 80% + live 168h 70% + live 24h 1% => fixed dual ring kept, BUT critical MUST be true!
+    const c3 = mockAccount('c3', 'open_ai', 'Work', 1);
+    c3.services = [mkSvc('live', 5, 80), mkSvc('live', 168, 70), mkSvc('live', 24, 1)];
+    const r3 = extractAccountRings(c3, 1000);
+    expect(r3.outer?.label).toBe('5h');
+    expect(r3.inner?.label).toBe('周');
+    expect(r3.riskPercent).toBe(1);
+    expect(r3.hiddenUrgentMetric?.label).toBe('24h');
+    expect(isAccountCritical(r3, th)).toBe(true);
+
+    // Case 4: live 5h 80% + cached 168h 1% past reset => excluded from risk & NOT critical!
+    const c4 = mockAccount('c4', 'open_ai', 'Work', 1);
+    c4.services = [mkSvc('live', 5, 80), mkSvc('cached', 168, 1, 999)];
+    const r4 = extractAccountRings(c4, 1000);
+    expect(r4.hasPastReset).toBe(true);
+    expect(r4.riskPercent).toBe(80);
+    expect(isAccountCritical(r4, th)).toBe(false);
+
+    // Case 5: live 5h 1% past reset => excluded from risk, flagged pending refresh!
+    const c5 = mockAccount('c5', 'open_ai', 'Work', 1);
+    c5.services = [mkSvc('live', 5, 1, 999)];
+    const r5 = extractAccountRings(c5, 1000);
+    expect(r5.hasPastReset).toBe(true);
+    expect(r5.riskPercent).toBeNull();
+    expect(isAccountCritical(r5, th)).toBe(false);
+
+    // Case 6: model 0% while general window is 80% => account NOT critical, scoped flag set!
+    const c6 = mockAccount('c6', 'google', 'Gemini', 80);
+    c6.services = [
+      {
+        ...mkSvc('live', 5, 80),
+        models: [
+          { model_id: 'opus', display_name: 'Opus', family: 'claude', remaining_percent: 0, resets_at: 2000 },
+        ],
+      },
+    ];
+    const r6 = extractAccountRings(c6, 1000);
+    expect(r6.riskPercent).toBe(80);
+    expect(r6.scopedModelExhausted).toBe(true);
+    expect(isAccountCritical(r6, th)).toBe(false);
+
+    // Privacy demo mode helpers
+    expect(displayAccountLabel('My Private Work', 0, true)).toBe('账号 A');
+    expect(displayBalance('¥123.45', true)).toBe('•••');
   });
 });

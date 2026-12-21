@@ -91,6 +91,8 @@ pub fn parse_copilot_usage(raw: &str, now: i64) -> Result<(ServiceQuota, Option<
                 credits: None,
                 shared_note: None,
                 fetched_at: now,
+                error_kind: None,
+                retry_after_secs: None,
             },
             resp.copilot_plan,
         ));
@@ -108,6 +110,8 @@ pub fn parse_copilot_usage(raw: &str, now: i64) -> Result<(ServiceQuota, Option<
             credits: None,
             shared_note: None,
             fetched_at: now,
+            error_kind: None,
+            retry_after_secs: None,
         },
         resp.copilot_plan,
     ))

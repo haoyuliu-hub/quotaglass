@@ -32,8 +32,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - name: Run Rust unit tests
+      - name: Run Rust tests and check all binaries
         working-directory: src-tauri
         env:
           CARGO_TARGET_DIR: D:\quotaglass-target
-        run: cargo test --lib
+        run: |
+          cargo test --locked --lib
+          cargo test --locked --bin ai-quota-island-bridge-host
+          cargo check --locked --bins

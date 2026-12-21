@@ -136,6 +136,8 @@ pub fn parse_muse_usage_json(raw: &str, now: i64) -> Result<(ServiceQuota, Optio
             credits: None,
             shared_note: Some("来自官方 muse usage --json CLI。".into()),
             fetched_at: now,
+            error_kind: None,
+            retry_after_secs: None,
         },
         tier,
     ))
@@ -239,6 +241,8 @@ pub fn parse_muse_key_response(
             credits: None,
             shared_note: Some("来自 Meta Muse Code 官方接口（推理密钥与支付信息已在内存中丢弃）。".into()),
             fetched_at: now,
+            error_kind: None,
+            retry_after_secs: None,
         },
         tier,
         email,

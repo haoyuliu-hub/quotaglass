@@ -1,16 +1,30 @@
-use crate::models::AccountState;
+use crate::models::{AccountState, AppSettings};
 use crate::window::dock::DockManager;
+use std::sync::{Mutex, OnceLock};
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager};
 
-pub fn render_tray_icon_rgba(lowest_pct: Option<f64>) -> Vec<u8> {
+#[derive(Default)]
+struct TrayRenderCache {
+    last_icon_key: Option<(Option<i32>, u32, u32)>,
+    last_tooltip: String,
+}
+
+fn tray_cache() -> &'static Mutex<TrayRenderCache> {
+    static CACHE: OnceLock<Mutex<TrayRenderCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(TrayRenderCache::default()))
+}
+
+pub fn render_tray_icon_rgba(lowest_pct: Option<f64>, warn_pct: u32, crit_pct: u32) -> Vec<u8> {
     let size = 32usize;
     let mut buf = vec![0u8; size * size * 4];
+    let crit = crit_pct.min(100) as f64;
+    let warn = warn_pct.min(100).max(crit_pct.min(100)) as f64;
     let (cr, cg, cb) = match lowest_pct {
-        Some(p) if p <= 10.0 => (248u8, 113u8, 113u8), // coral red
-        Some(p) if p <= 30.0 => (251u8, 191u8, 36u8),  // amber
+        Some(p) if p <= crit => (248u8, 113u8, 113u8), // coral red
+        Some(p) if p <= warn => (251u8, 191u8, 36u8),  // amber
         Some(_) => (52u8, 211u8, 153u8),               // emerald
         None => (148u8, 163u8, 184u8),                 // muted slate
     };
@@ -51,13 +65,25 @@ pub fn render_tray_icon_rgba(lowest_pct: Option<f64>) -> Vec<u8> {
     buf
 }
 
+pub struct TrayMenuHandles {
+    pub click_through: CheckMenuItem<tauri::Wry>,
+    pub fullscreen_hide: CheckMenuItem<tauri::Wry>,
+    pub pause_polling: CheckMenuItem<tauri::Wry>,
+    pub privacy_mode: CheckMenuItem<tauri::Wry>,
+}
+
 pub fn build_tray(
     app: &AppHandle,
     click_through: bool,
     auto_hide_fs: bool,
-) -> tauri::Result<(CheckMenuItem<tauri::Wry>, CheckMenuItem<tauri::Wry>)> {
+    pause_polling: bool,
+    privacy_mode: bool,
+) -> tauri::Result<TrayMenuHandles> {
     let toggle_show = MenuItem::with_id(app, "toggle_show", "显示 / 隐藏悬浮岛", true, None::<&str>)?;
+    let rescue_window = MenuItem::with_id(app, "rescue_window", "找回悬浮窗（重置到主屏）", true, None::<&str>)?;
     let refresh = MenuItem::with_id(app, "refresh", "立即刷新全部额度", true, None::<&str>)?;
+    let pause_item = CheckMenuItem::with_id(app, "pause_polling", "暂停自动采集", true, pause_polling, None::<&str>)?;
+    let privacy_item = CheckMenuItem::with_id(app, "privacy_mode", "隐私演示模式", true, privacy_mode, None::<&str>)?;
     let ct_item = CheckMenuItem::with_id(app, "click_through", "鼠标穿透模式", true, click_through, None::<&str>)?;
     let fs_item = CheckMenuItem::with_id(app, "fullscreen_hide", "全屏应用自动隐藏", true, auto_hide_fs, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "账号与设置...", true, None::<&str>)?;
@@ -67,10 +93,31 @@ pub fn build_tray(
 
     let menu = Menu::with_items(
         app,
-        &[&toggle_show, &refresh, &sep1, &ct_item, &fs_item, &settings, &sep2, &quit],
+        &[
+            &toggle_show,
+            &rescue_window,
+            &refresh,
+            &pause_item,
+            &sep1,
+            &privacy_item,
+            &ct_item,
+            &fs_item,
+            &settings,
+            &sep2,
+            &quit,
+        ],
     )?;
 
-    let icon = Image::new_owned(render_tray_icon_rgba(None), 32, 32);
+    let defaults = AppSettings::default();
+    let icon = Image::new_owned(
+        render_tray_icon_rgba(
+            None,
+            defaults.low_quota_warning_pct,
+            defaults.low_quota_critical_pct,
+        ),
+        32,
+        32,
+    );
 
     let _tray = TrayIconBuilder::with_id("main-tray")
         .icon(icon)
@@ -80,11 +127,20 @@ pub fn build_tray(
         .on_menu_event(|app, event| {
             match event.id().as_ref() {
                 "toggle_show" => toggle_island_visibility(app),
+                "rescue_window" => {
+                    let _ = crate::commands::rescue_island_window_inner(app);
+                }
                 "refresh" => {
                     let app_c = app.clone();
                     tauri::async_runtime::spawn(async move {
                         crate::commands::trigger_refresh(&app_c).await;
                     });
+                }
+                "pause_polling" => {
+                    crate::commands::toggle_pause_polling_from_tray(app);
+                }
+                "privacy_mode" => {
+                    crate::commands::toggle_privacy_mode_from_tray(app);
                 }
                 "click_through" => {
                     crate::commands::toggle_click_through_from_tray(app);
@@ -113,7 +169,12 @@ pub fn build_tray(
         })
         .build(app)?;
 
-    Ok((ct_item, fs_item))
+    Ok(TrayMenuHandles {
+        click_through: ct_item,
+        fullscreen_hide: fs_item,
+        pause_polling: pause_item,
+        privacy_mode: privacy_item,
+    })
 }
 
 pub fn toggle_island_visibility(app: &AppHandle) {
@@ -133,30 +194,82 @@ pub fn toggle_island_visibility(app: &AppHandle) {
     }
 }
 
-pub fn update_tray_summary(app: &AppHandle, accounts: &[AccountState]) {
+pub fn update_tray_summary(app: &AppHandle, accounts: &[AccountState], settings: &AppSettings) {
     let Some(tray) = app.tray_by_id("main-tray") else {
         return;
     };
     let lowest = accounts
         .iter()
-        .filter_map(|a| a.lowest_remaining)
+        .filter_map(|a| a.active_lowest_remaining)
         .reduce(f64::min);
-    let icon = Image::new_owned(render_tray_icon_rgba(lowest), 32, 32);
-    let _ = tray.set_icon(Some(icon));
+    let icon_key = (
+        lowest.map(|v| v.round() as i32),
+        settings.low_quota_warning_pct,
+        settings.low_quota_critical_pct,
+    );
 
-    let mut lines = vec!["QuotaGlass".to_string()];
-    for acc in accounts.iter().take(12) {
-        let reading = if let Some(p) = acc.lowest_remaining {
+    let mut lines = vec![if settings.pause_polling {
+        "QuotaGlass（已暂停采集）".to_string()
+    } else if settings.privacy_mode {
+        "QuotaGlass（演示模式）".to_string()
+    } else {
+        "QuotaGlass".to_string()
+    }];
+    for (idx, acc) in accounts.iter().take(12).enumerate() {
+        let name = if settings.privacy_mode {
+            let letter = (b'A' + (idx % 26) as u8) as char;
+            format!("账号 {letter}")
+        } else {
+            acc.config.label.clone()
+        };
+        let reading = if let Some(p) = acc.active_lowest_remaining {
             format!("{p:.0}%")
+        } else if acc.has_past_reset {
+            "到点待刷新".into()
+        } else if let Some(p) = acc.lowest_remaining {
+            format!("{p:.0}% (缓存)")
         } else if let Some(bal) = &acc.balance_display {
-            bal.clone()
+            if settings.privacy_mode {
+                "余额已隐藏".into()
+            } else {
+                bal.clone()
+            }
         } else if acc.connected {
             "暂无读数".into()
         } else {
             "未连接".into()
         };
-        lines.push(format!("{}: {reading}", acc.config.label));
+        lines.push(format!("{name}: {reading}"));
     }
-    let _ = tray.set_tooltip(Some(lines.join("\n")));
+    let tooltip = lines.join("\n");
+
+    let (update_icon, update_tooltip) = {
+        let mut cache = tray_cache().lock().unwrap();
+        let need_icon = cache.last_icon_key != Some(icon_key);
+        let need_tip = cache.last_tooltip != tooltip;
+        if need_icon {
+            cache.last_icon_key = Some(icon_key);
+        }
+        if need_tip {
+            cache.last_tooltip = tooltip.clone();
+        }
+        (need_icon, need_tip)
+    };
+
+    if update_icon {
+        let icon = Image::new_owned(
+            render_tray_icon_rgba(
+                lowest,
+                settings.low_quota_warning_pct,
+                settings.low_quota_critical_pct,
+            ),
+            32,
+            32,
+        );
+        let _ = tray.set_icon(Some(icon));
+    }
+    if update_tooltip {
+        let _ = tray.set_tooltip(Some(tooltip));
+    }
     let _ = DockManager::get_hwnd;
 }

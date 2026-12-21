@@ -291,13 +291,20 @@ export function IslandShell() {
         ) : (
           <CollapsedPill
             accounts={dashboard.accounts}
+            thresholds={{
+              warnPct: dashboard.settings.low_quota_warning_pct,
+              critPct: dashboard.settings.low_quota_critical_pct,
+            }}
             dockedEdge={dockedEdge}
             clickThrough={dashboard.settings.click_through}
             isOffline={dashboard.is_offline}
+            degradedCount={dashboard.degraded_count ?? 0}
+            privacyMode={Boolean(dashboard.settings.privacy_mode)}
             isRefreshing={dashboard.is_refreshing}
             isDragging={isDragging}
             lastGlobalRefresh={dashboard.last_global_refresh}
             onExpand={doExpand}
+            onRequestRefresh={() => void invoke('refresh_now')}
             onPillMouseEnter={handlePillMouseEnter}
             onPillMouseLeave={handlePillMouseLeave}
             onPointerDownDrag={createPointerDownDragHandler({ expandOnClick: true })}

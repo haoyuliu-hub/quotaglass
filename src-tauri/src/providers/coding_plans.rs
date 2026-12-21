@@ -199,6 +199,8 @@ pub fn parse_cursor_usage_summary(
             credits,
             shared_note,
             fetched_at: now,
+            error_kind: None,
+            retry_after_secs: None,
         },
         plan_name,
     ))
@@ -264,6 +266,8 @@ pub fn parse_cursor_team_spend(
         }),
         shared_note,
         fetched_at: now,
+        error_kind: None,
+        retry_after_secs: None,
     })
 }
 
@@ -343,6 +347,8 @@ pub fn parse_zhipu_quota_limit(
             credits: None,
             shared_note: None,
             fetched_at: now,
+            error_kind: None,
+            retry_after_secs: None,
         },
         level,
     ))
@@ -464,6 +470,8 @@ pub fn parse_minimax_coding_remains(raw: &str, now: i64) -> Result<ServiceQuota>
         credits: None,
         shared_note: None,
         fetched_at: now,
+        error_kind: None,
+        retry_after_secs: None,
     })
 }
 
@@ -589,6 +597,8 @@ pub fn parse_kimi_code_usages(
             credits,
             shared_note: None,
             fetched_at: now,
+            error_kind: None,
+            retry_after_secs: None,
         },
         plan,
     ))

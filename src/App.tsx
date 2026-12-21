@@ -1,7 +1,11 @@
+import { Suspense, lazy } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { MotionConfig } from 'motion/react';
 import { IslandShell } from './components/IslandShell';
-import { SettingsWindow } from './components/SettingsWindow';
+
+const SettingsWindow = lazy(() =>
+  import('./components/SettingsWindow').then((m) => ({ default: m.SettingsWindow })),
+);
 
 function isSettingsWindow(): boolean {
   try {
@@ -22,7 +26,19 @@ export function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      {isSettings ? <SettingsWindow /> : <IslandShell />}
+      {isSettings ? (
+        <Suspense
+          fallback={
+            <div style={{ padding: 36, color: 'var(--text-secondary)', fontSize: 13 }}>
+              正在加载设置...
+            </div>
+          }
+        >
+          <SettingsWindow />
+        </Suspense>
+      ) : (
+        <IslandShell />
+      )}
     </MotionConfig>
   );
 }

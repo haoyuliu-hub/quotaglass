@@ -9,14 +9,35 @@ pub mod storage;
 pub mod tray;
 pub mod window;
 
-use crate::models::{AccountState, AppSettings};
+use crate::models::{AccountState, AppSettings, SlotConflict};
 use crate::storage::db::Database;
 use crate::window::dock::DockManager;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::menu::CheckMenuItem;
 use tauri::{Manager, WindowEvent};
+
+pub struct CachedEnvStatus {
+    pub updated_at: Option<Instant>,
+    pub bridge_registered: bool,
+    pub google_oauth_client_configured: bool,
+    pub agy_cli_detected: bool,
+    pub active_agy_email: Option<String>,
+}
+
+impl Default for CachedEnvStatus {
+    fn default() -> Self {
+        Self {
+            updated_at: None,
+            bridge_registered: false,
+            google_oauth_client_configured: false,
+            agy_cli_detected: false,
+            active_agy_email: None,
+        }
+    }
+}
 
 pub struct AppState {
     pub db: Database,
@@ -27,22 +48,40 @@ pub struct AppState {
     pub dock: DockManager,
     pub tray_click_through: Arc<Mutex<Option<CheckMenuItem<tauri::Wry>>>>,
     pub tray_fs_hide: Arc<Mutex<Option<CheckMenuItem<tauri::Wry>>>>,
+    pub tray_pause_polling: Arc<Mutex<Option<CheckMenuItem<tauri::Wry>>>>,
+    pub tray_privacy_mode: Arc<Mutex<Option<CheckMenuItem<tauri::Wry>>>>,
     pub pending_focus_account_id: Arc<Mutex<Option<String>>>,
     pub drag_move_seq: Arc<AtomicU64>,
+    pub refresh_coordinator: Arc<poller::RefreshCoordinator>,
+    pub poll_reschedule: Arc<tokio::sync::Notify>,
+    pub applied_fetch_seq: Arc<Mutex<HashMap<String, u64>>>,
+    pub login_ops: Arc<poller::LoginOpCoordinator>,
+    pub cached_slot_conflicts: Arc<Mutex<Vec<SlotConflict>>>,
+    pub cached_env: Arc<Mutex<CachedEnvStatus>>,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let _ = providers::google_agy_cli::cleanup_stale_agy_temp_dirs_default();
     let db = Database::open_default().expect("failed to initialize SQLite database");
     let _ = db.prune_legacy_seeded_placeholders(secrets::has_any_account_secret);
 
     let settings = db.load_settings();
     // Zero-click startup auto-discovery (read-only on local tool configs/env vars;
-    // writes strictly into Windows Credential Manager, never modifies source files).
-    let _ = discovery::scan_and_import_local_credentials(&db, settings.agy_path.as_deref());
+    // writes strictly into Windows Credential Manager, never modifies source files,
+    // and respects user-ignored discovery sources).
+    let _ = discovery::scan_and_import_local_credentials_with_options(
+        &db,
+        settings.agy_path.as_deref(),
+        false,
+    );
 
     let initial_accounts = poller::load_cached_account_states(&db);
     let initial_account_count = initial_accounts.len();
+    let initial_conflicts = db
+        .list_accounts()
+        .map(|list| storage::db::detect_slot_conflicts(&list))
+        .unwrap_or_default();
     let saved_pos = db.load_window_pos();
     let initial_edge = saved_pos.and_then(|p| p.2);
 
@@ -55,8 +94,16 @@ pub fn run() {
         dock: DockManager::new(initial_edge),
         tray_click_through: Arc::new(Mutex::new(None)),
         tray_fs_hide: Arc::new(Mutex::new(None)),
+        tray_pause_polling: Arc::new(Mutex::new(None)),
+        tray_privacy_mode: Arc::new(Mutex::new(None)),
         pending_focus_account_id: Arc::new(Mutex::new(None)),
         drag_move_seq: Arc::new(AtomicU64::new(0)),
+        refresh_coordinator: Arc::new(poller::RefreshCoordinator::default()),
+        poll_reschedule: Arc::new(tokio::sync::Notify::new()),
+        applied_fetch_seq: Arc::new(Mutex::new(HashMap::new())),
+        login_ops: Arc::new(poller::LoginOpCoordinator::default()),
+        cached_slot_conflicts: Arc::new(Mutex::new(initial_conflicts)),
+        cached_env: Arc::new(Mutex::new(CachedEnvStatus::default())),
     };
 
     tauri::Builder::default()
@@ -136,17 +183,30 @@ pub fn run() {
             commands::open_settings_window,
             commands::set_click_through,
             commands::hide_island,
+            commands::get_account_history,
+            commands::clear_quota_history,
+            commands::list_ignored_discovery_sources,
+            commands::restore_ignored_discovery_source,
+            commands::export_safe_preferences,
+            commands::rescue_island_window,
+            commands::toggle_pin_account,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
             let state = handle.state::<AppState>();
 
             // Build system tray.
-            if let Ok((ct_item, fs_item)) =
-                tray::build_tray(&handle, settings.click_through, settings.fullscreen_auto_hide)
-            {
-                *state.tray_click_through.lock().unwrap() = Some(ct_item);
-                *state.tray_fs_hide.lock().unwrap() = Some(fs_item);
+            if let Ok(handles) = tray::build_tray(
+                &handle,
+                settings.click_through,
+                settings.fullscreen_auto_hide,
+                settings.pause_polling,
+                settings.privacy_mode,
+            ) {
+                *state.tray_click_through.lock().unwrap() = Some(handles.click_through);
+                *state.tray_fs_hide.lock().unwrap() = Some(handles.fullscreen_hide);
+                *state.tray_pause_polling.lock().unwrap() = Some(handles.pause_polling);
+                *state.tray_privacy_mode.lock().unwrap() = Some(handles.privacy_mode);
             }
 
             // Place island window cleanly with Win32 tool-window styles, dynamic pill sizing & saved coordinates.
@@ -171,20 +231,44 @@ pub fn run() {
             // Always re-stage extension files & ensure Native Messaging Host is registered (HKCU, no admin).
             let _ = commands::stage_and_register_bridge(&handle);
 
-            // Initial non-blocking background refresh & periodic poller.
+            // Initial non-blocking background refresh & periodic poller (reschedules immediately on interval/pause change).
             let poll_handle = handle.clone();
             tauri::async_runtime::spawn(async move {
-                commands::trigger_refresh(&poll_handle).await;
-                loop {
-                    let interval_secs = poll_handle
-                        .state::<AppState>()
-                        .settings
-                        .lock()
-                        .unwrap()
-                        .refresh_interval_secs
-                        .max(60);
-                    tokio::time::sleep(Duration::from_secs(interval_secs)).await;
+                let paused_initially = poll_handle
+                    .state::<AppState>()
+                    .settings
+                    .lock()
+                    .unwrap()
+                    .pause_polling;
+                if !paused_initially {
                     commands::trigger_refresh(&poll_handle).await;
+                }
+                loop {
+                    let (interval_secs, paused, reschedule) = {
+                        let st = poll_handle.state::<AppState>();
+                        let s = st.settings.lock().unwrap();
+                        (s.refresh_interval_secs.max(60), s.pause_polling, st.poll_reschedule.clone())
+                    };
+                    if paused {
+                        reschedule.notified().await;
+                        continue;
+                    }
+                    tokio::select! {
+                        _ = tokio::time::sleep(Duration::from_secs(interval_secs)) => {
+                            let still_paused = poll_handle
+                                .state::<AppState>()
+                                .settings
+                                .lock()
+                                .unwrap()
+                                .pause_polling;
+                            if !still_paused {
+                                commands::trigger_refresh(&poll_handle).await;
+                            }
+                        }
+                        _ = reschedule.notified() => {
+                            continue;
+                        }
+                    }
                 }
             });
 

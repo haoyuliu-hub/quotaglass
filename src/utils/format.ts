@@ -3,38 +3,98 @@ import type { AccountState, QuotaProvenance, QuotaStatus, QuotaWindow, ServiceQu
 export type QuotaTone = 'ok' | 'warn' | 'crit' | 'muted';
 export type AccountRingMode = 'dual' | 'single' | 'balance' | 'inactive';
 
+export interface QuotaThresholds {
+  warnPct: number;
+  critPct: number;
+}
+
+export const DEFAULT_QUOTA_THRESHOLDS: QuotaThresholds = {
+  warnPct: 20,
+  critPct: 5,
+};
+
 export interface RingMetric {
   percent: number;
   label: string;
   resetsAt: number | null;
   sourceLabel: string;
+  serviceId: string;
+  serviceName: string;
+  windowId: string;
+  status: QuotaStatus;
+  fetchedAt: number | null;
+  expiredCache: boolean;
+  pastReset: boolean;
 }
 
 export interface AccountRingSummary {
   mode: AccountRingMode;
   status: QuotaStatus;
+  hasCachedRing: boolean;
+  hasExpiredCache: boolean;
+  hasPastReset: boolean;
+  scopedModelExhausted: boolean;
   outer: RingMetric | null;
   inner: RingMetric | null;
+  /** Lowest value among displayed ring(s). */
   worstPercent: number | null;
+  /** Lowest value among ALL non-past-reset live windows (matches Rust tray & notify). */
+  riskPercent: number | null;
+  /** Lowest value among ALL non-past-reset cached windows. */
+  referencePercent: number | null;
+  accountLowestPercent: number | null;
+  accountLowestLabel: string | null;
+  /** Third non-past-reset live window worse than the fixed dual-ring pair (e.g. 24h at 1%). */
+  hiddenUrgentMetric: RingMetric | null;
+}
+
+export function isAccountCritical(
+  summary: AccountRingSummary,
+  thresholds: QuotaThresholds = DEFAULT_QUOTA_THRESHOLDS,
+): boolean {
+  const crit = Math.max(0, Math.min(100, thresholds.critPct));
+  return summary.riskPercent != null && Number.isFinite(summary.riskPercent) && summary.riskPercent <= crit;
+}
+
+export function displayAccountLabel(label: string, index: number, privacyMode = false): string {
+  if (!privacyMode) return label;
+  const letter = String.fromCharCode(65 + (index % 26));
+  return `账号 ${letter}`;
+}
+
+export function displayAccountSubtitle(
+  email: string | null | undefined,
+  fallback: string,
+  privacyMode = false,
+): string {
+  if (privacyMode) return fallback;
+  return email ?? fallback;
+}
+
+export function displayBalance(balance: string | null | undefined, privacyMode = false): string {
+  if (!balance) return '';
+  return privacyMode ? '•••' : balance;
 }
 
 const SHORT_WINDOW_MAX_SECS = 43_200; // <= 12h (covers 1h/3h/5h/6h/8h; excludes 24h daily)
 const WEEKLY_MIN_SECS = 172_800; // >= 2d
 const WEEKLY_MAX_SECS = 1_209_600; // <= 14d (prefers true 7d/weekly over 30d MCP tool limit)
 const SHORT_FALLBACK_RE = /(5h|five_hour|5\s*小时|短周期|session)/i;
+const DAILY_FALLBACK_RE = /(24h|daily|日度|每日|每天|今日)/i;
 const WEEKLY_FALLBACK_RE = /(7d|week|seven_day|周|长周期)/i;
 const MONTHLY_FALLBACK_RE = /(30d|month|月度|本月)/i;
 
-export function classifyWindow(w: QuotaWindow): 'short' | 'weekly' | 'monthly' | 'other' {
+export function classifyWindow(w: QuotaWindow): 'short' | 'daily' | 'weekly' | 'monthly' | 'other' {
   const s = w.window_seconds;
   if (s != null && Number.isFinite(s) && s > 0) {
     if (s <= SHORT_WINDOW_MAX_SECS) return 'short';
-    if (s >= WEEKLY_MIN_SECS && s <= WEEKLY_MAX_SECS) return 'weekly';
-    if (s > WEEKLY_MAX_SECS) return 'monthly';
-    return 'other';
+    if (s < WEEKLY_MIN_SECS) return 'daily';
+    if (s <= WEEKLY_MAX_SECS) return 'weekly';
+    return 'monthly';
   }
   const haystack = `${w.id} ${w.label}`;
   if (SHORT_FALLBACK_RE.test(haystack)) return 'short';
+  if (DAILY_FALLBACK_RE.test(haystack)) return 'daily';
   if (WEEKLY_FALLBACK_RE.test(haystack)) return 'weekly';
   if (MONTHLY_FALLBACK_RE.test(haystack)) return 'monthly';
   return 'other';
@@ -44,11 +104,190 @@ export function isShortWindow(w: QuotaWindow): boolean {
   return classifyWindow(w) === 'short';
 }
 
-export function extractAccountRings(account: AccountState): AccountRingSummary {
+function pickLowerMetric(cur: RingMetric | null, candidate: RingMetric): RingMetric {
+  if (!cur) return candidate;
+  if (candidate.percent < cur.percent) return candidate;
+  if (candidate.percent === cur.percent) {
+    // Prefer live over cached when tied.
+    if (candidate.status === 'live' && cur.status !== 'live') return candidate;
+    if (candidate.status === cur.status) {
+      if (candidate.resetsAt && (!cur.resetsAt || candidate.resetsAt < cur.resetsAt)) {
+        return candidate;
+      }
+    }
+  }
+  return cur;
+}
+
+export function extractAccountRings(account: AccountState, nowUnix?: number): AccountRingSummary {
   const activeServices = account.services.filter(
     (svc) => svc.status === 'live' || svc.status === 'cached',
   );
-  const effectiveStatus: QuotaStatus = activeServices.some((s) => s.status === 'live')
+
+  let bestShort: RingMetric | null = null;
+  let bestDaily: RingMetric | null = null;
+  let bestWeekly: RingMetric | null = null;
+  let bestMonthly: RingMetric | null = null;
+  let bestOther: RingMetric | null = null;
+  let bestOverall: RingMetric | null = null;
+  let bestLiveActive: RingMetric | null = null;
+  let bestCachedRef: RingMetric | null = null;
+  let hasPastReset = false;
+  let scopedModelExhausted = false;
+
+  for (const svc of activeServices) {
+    const svcName = svc.display_name.replace(/[（(][^）)]*[）)]/g, '').trim() || svc.display_name;
+    let hasUsableWindow = false;
+    for (const w of svc.windows) {
+      if (!Number.isFinite(w.remaining_percent)) continue;
+      const bucket = classifyWindow(w);
+      const shortTag =
+        bucket === 'short'
+          ? `${w.window_seconds ? Math.max(1, Math.round(w.window_seconds / 3600)) : 5}h`
+          : bucket === 'daily'
+            ? '24h'
+            : bucket === 'weekly'
+              ? '周'
+              : bucket === 'monthly'
+                ? '月'
+                : w.label;
+      const pastReset =
+        w.resets_at != null &&
+        Number.isFinite(w.resets_at) &&
+        w.resets_at > 0 &&
+        nowUnix != null &&
+        w.resets_at <= nowUnix;
+      const expiredCache = svc.status === 'cached' && pastReset;
+      if (pastReset) hasPastReset = true;
+      else if (w.remaining_percent > 0.5) hasUsableWindow = true;
+
+      const metric: RingMetric = {
+        percent: w.remaining_percent,
+        label: shortTag,
+        resetsAt: w.resets_at ?? null,
+        sourceLabel: w.label,
+        serviceId: svc.service_id,
+        serviceName: svcName,
+        windowId: w.id,
+        status: svc.status,
+        fetchedAt: Number.isFinite(svc.fetched_at) ? svc.fetched_at : null,
+        expiredCache,
+        pastReset,
+      };
+      // Exclude past-reset windows from active risk, reference lows, and ring ranking.
+      if (!pastReset) {
+        bestOverall = pickLowerMetric(bestOverall, metric);
+        if (svc.status === 'live') {
+          bestLiveActive = pickLowerMetric(bestLiveActive, metric);
+        } else {
+          bestCachedRef = pickLowerMetric(bestCachedRef, metric);
+        }
+        if (bucket === 'short') bestShort = pickLowerMetric(bestShort, metric);
+        else if (bucket === 'daily') bestDaily = pickLowerMetric(bestDaily, metric);
+        else if (bucket === 'weekly') bestWeekly = pickLowerMetric(bestWeekly, metric);
+        else if (bucket === 'monthly') bestMonthly = pickLowerMetric(bestMonthly, metric);
+        else bestOther = pickLowerMetric(bestOther, metric);
+      } else {
+        // Still allow rendering a past-reset ring if NO fresh windows exist at all.
+        if (bucket === 'short' && !bestShort) bestShort = metric;
+        else if (bucket === 'weekly' && !bestWeekly) bestWeekly = metric;
+      }
+    }
+
+    if (
+      svc.windows.length > 0 &&
+      hasUsableWindow &&
+      svc.models.some((m) => Number.isFinite(m.remaining_percent) && m.remaining_percent <= 0.5)
+    ) {
+      scopedModelExhausted = true;
+    }
+
+    if (svc.windows.length === 0) {
+      for (const m of svc.models) {
+        if (!Number.isFinite(m.remaining_percent)) continue;
+        const pastReset =
+          m.resets_at != null &&
+          Number.isFinite(m.resets_at) &&
+          m.resets_at > 0 &&
+          nowUnix != null &&
+          m.resets_at <= nowUnix;
+        const expiredCache = svc.status === 'cached' && pastReset;
+        if (pastReset) {
+          hasPastReset = true;
+          continue;
+        }
+        const metric: RingMetric = {
+          percent: m.remaining_percent,
+          label: m.display_name,
+          resetsAt: m.resets_at ?? null,
+          sourceLabel: m.display_name,
+          serviceId: svc.service_id,
+          serviceName: svcName,
+          windowId: m.model_id,
+          status: svc.status,
+          fetchedAt: Number.isFinite(svc.fetched_at) ? svc.fetched_at : null,
+          expiredCache,
+          pastReset,
+        };
+        bestOverall = pickLowerMetric(bestOverall, metric);
+        if (svc.status === 'live') bestLiveActive = pickLowerMetric(bestLiveActive, metric);
+        else bestCachedRef = pickLowerMetric(bestCachedRef, metric);
+        bestOther = pickLowerMetric(bestOther, metric);
+      }
+    }
+  }
+
+  const bestLong = bestWeekly ?? bestMonthly;
+  if (bestShort && bestLong && !bestShort.pastReset && !bestLong.pastReset) {
+    const hasCachedRing = bestShort.status === 'cached' || bestLong.status === 'cached';
+    const hasExpiredCache = bestShort.expiredCache || bestLong.expiredCache;
+    const worstDisplayed = Math.min(bestShort.percent, bestLong.percent);
+    const hiddenUrgentMetric =
+      bestLiveActive &&
+      bestLiveActive.windowId !== bestShort.windowId &&
+      bestLiveActive.windowId !== bestLong.windowId &&
+      bestLiveActive.percent < worstDisplayed
+        ? bestLiveActive
+        : null;
+    return {
+      mode: 'dual',
+      status: hasCachedRing ? 'cached' : 'live',
+      hasCachedRing,
+      hasExpiredCache,
+      hasPastReset,
+      scopedModelExhausted,
+      outer: bestShort,
+      inner: bestLong,
+      worstPercent: worstDisplayed,
+      riskPercent: bestLiveActive?.percent ?? null,
+      referencePercent: bestCachedRef?.percent ?? null,
+      accountLowestPercent: bestOverall?.percent ?? worstDisplayed,
+      accountLowestLabel: bestOverall?.sourceLabel ?? null,
+      hiddenUrgentMetric,
+    };
+  }
+
+  if (bestOverall) {
+    const isCached = bestOverall.status === 'cached';
+    return {
+      mode: 'single',
+      status: bestOverall.status,
+      hasCachedRing: isCached,
+      hasExpiredCache: bestOverall.expiredCache,
+      hasPastReset,
+      scopedModelExhausted,
+      outer: bestOverall,
+      inner: null,
+      worstPercent: bestOverall.percent,
+      riskPercent: bestLiveActive?.percent ?? null,
+      referencePercent: bestCachedRef?.percent ?? null,
+      accountLowestPercent: bestOverall.percent,
+      accountLowestLabel: bestOverall.sourceLabel,
+      hiddenUrgentMetric: null,
+    };
+  }
+
+  const fallbackStatus: QuotaStatus = activeServices.some((s) => s.status === 'live')
     ? 'live'
     : activeServices.length > 0
       ? 'cached'
@@ -56,108 +295,174 @@ export function extractAccountRings(account: AccountState): AccountRingSummary {
         ? 'unavailable'
         : 'auth_required';
 
-  let bestShort: RingMetric | null = null;
-  let bestWeekly: RingMetric | null = null;
-  let bestMonthly: RingMetric | null = null;
-
-  const pickLower = (cur: RingMetric | null, w: QuotaWindow, shortTag: string): RingMetric => {
-    const candidate: RingMetric = {
-      percent: w.remaining_percent,
-      label: shortTag,
-      resetsAt: w.resets_at ?? null,
-      sourceLabel: w.label,
-    };
-    if (!cur || candidate.percent < cur.percent) return candidate;
-    if (
-      candidate.percent === cur.percent &&
-      candidate.resetsAt &&
-      (!cur.resetsAt || candidate.resetsAt < cur.resetsAt)
-    ) {
-      return candidate;
-    }
-    return cur;
-  };
-
-  for (const svc of activeServices) {
-    for (const w of svc.windows) {
-      if (!Number.isFinite(w.remaining_percent)) continue;
-      const bucket = classifyWindow(w);
-      if (bucket === 'short') {
-        const hrs = w.window_seconds ? Math.max(1, Math.round(w.window_seconds / 3600)) : 5;
-        bestShort = pickLower(bestShort, w, `${hrs}h`);
-      } else if (bucket === 'weekly') {
-        bestWeekly = pickLower(bestWeekly, w, '周');
-      } else if (bucket === 'monthly') {
-        bestMonthly = pickLower(bestMonthly, w, '月');
-      }
-    }
-  }
-
-  const bestLong = bestWeekly ?? bestMonthly;
-  if (bestShort && bestLong) {
+  // If every window has crossed its reset point, surface "pending refresh" without using stale %.
+  if (hasPastReset) {
     return {
-      mode: 'dual',
-      status: effectiveStatus,
-      outer: bestShort,
-      inner: bestLong,
-      worstPercent: Math.min(bestShort.percent, bestLong.percent),
+      mode: 'inactive',
+      status: 'cached',
+      hasCachedRing: true,
+      hasExpiredCache: true,
+      hasPastReset: true,
+      scopedModelExhausted,
+      outer: null,
+      inner: null,
+      worstPercent: null,
+      riskPercent: null,
+      referencePercent: null,
+      accountLowestPercent: null,
+      accountLowestLabel: null,
+      hiddenUrgentMetric: null,
     };
   }
 
   if (account.lowest_remaining != null && Number.isFinite(account.lowest_remaining)) {
-    const primary = bestShort ?? bestLong;
+    const isCached = fallbackStatus === 'cached';
     return {
       mode: 'single',
-      status: effectiveStatus,
+      status: fallbackStatus,
+      hasCachedRing: isCached,
+      hasExpiredCache: false,
+      hasPastReset: false,
+      scopedModelExhausted,
       outer: {
         percent: account.lowest_remaining,
-        label: primary?.label ?? '额度',
-        resetsAt: primary?.resetsAt ?? null,
-        sourceLabel: primary?.sourceLabel ?? '剩余额度',
+        label: '额度',
+        resetsAt: null,
+        sourceLabel: '剩余额度',
+        serviceId: 'account',
+        serviceName: account.config.label,
+        windowId: 'lowest',
+        status: fallbackStatus,
+        fetchedAt: account.last_updated,
+        expiredCache: false,
+        pastReset: false,
       },
       inner: null,
       worstPercent: account.lowest_remaining,
+      riskPercent: fallbackStatus === 'live' ? account.lowest_remaining : null,
+      referencePercent: isCached ? account.lowest_remaining : null,
+      accountLowestPercent: account.lowest_remaining,
+      accountLowestLabel: '剩余额度',
+      hiddenUrgentMetric: null,
     };
   }
 
   if (account.connected && account.balance_display) {
-    return { mode: 'balance', status: effectiveStatus, outer: null, inner: null, worstPercent: null };
+    return {
+      mode: 'balance',
+      status: fallbackStatus,
+      hasCachedRing: fallbackStatus === 'cached',
+      hasExpiredCache: false,
+      hasPastReset: false,
+      scopedModelExhausted: false,
+      outer: null,
+      inner: null,
+      worstPercent: null,
+      riskPercent: null,
+      referencePercent: null,
+      accountLowestPercent: null,
+      accountLowestLabel: null,
+      hiddenUrgentMetric: null,
+    };
   }
 
-  return { mode: 'inactive', status: effectiveStatus, outer: null, inner: null, worstPercent: null };
+  return {
+    mode: 'inactive',
+    status: fallbackStatus,
+    hasCachedRing: false,
+    hasExpiredCache: false,
+    hasPastReset: false,
+    scopedModelExhausted: false,
+    outer: null,
+    inner: null,
+    worstPercent: null,
+    riskPercent: null,
+    referencePercent: null,
+    accountLowestPercent: null,
+    accountLowestLabel: null,
+    hiddenUrgentMetric: null,
+  };
 }
 
 export function formatAccountRingTooltip(
   account: AccountState,
   summary: AccountRingSummary,
   nowUnix: number,
+  options?: { privacyMode?: boolean; index?: number },
 ): string {
-  const headerBase = account.config.plan_label && !account.config.label.toLowerCase().includes(account.config.plan_label.toLowerCase())
-    ? `${account.config.label} · ${account.config.plan_label}`
-    : account.config.label;
-  const header = summary.status === 'cached' ? `${headerBase} · 缓存` : headerBase;
+  const privacy = Boolean(options?.privacyMode);
+  const label = displayAccountLabel(account.config.label, options?.index ?? 0, privacy);
+  const headerBase =
+    !privacy &&
+    account.config.plan_label &&
+    !label.toLowerCase().includes(account.config.plan_label.toLowerCase())
+      ? `${label} · ${account.config.plan_label}`
+      : label;
+  const header = summary.hasPastReset
+    ? `${headerBase} · 部分窗口到点待刷新`
+    : summary.hasCachedRing
+      ? `${headerBase} · 含缓存`
+      : headerBase;
 
-  const fmtReset = (ts: number | null) => {
-    const c = formatCountdown(ts, nowUnix);
+  const fmtReset = (m: RingMetric) => {
+    if (m.expiredCache || m.pastReset) return '（已过重置点，待刷新）';
+    const c = formatCountdown(m.resetsAt, nowUnix);
     if (!c) return '';
     return c === '即将重置' ? '（即将重置）' : `（${c}后重置）`;
   };
 
+  const fmtState = (m: RingMetric) => {
+    if (m.status !== 'cached') return '';
+    const sampled = formatRelativeTime(m.fetchedAt, nowUnix);
+    return ` [缓存·${sampled}]`;
+  };
+
   if (summary.mode === 'dual' && summary.outer && summary.inner) {
-    return [
+    const crossService = summary.outer.serviceId !== summary.inner.serviceId;
+    const outerSrc = crossService ? `${summary.outer.serviceName} · ` : '';
+    const innerSrc = crossService ? `${summary.inner.serviceName} · ` : '';
+    const innerLabel =
+      summary.inner.label === '周' || summary.inner.label === '月'
+        ? `${summary.inner.label}度`
+        : summary.inner.label;
+    const lines = [
       header,
-      `外圈 ${summary.outer.label}: ${formatPercent(summary.outer.percent)}${fmtReset(summary.outer.resetsAt)}`,
-      `内圈 ${summary.inner.label}度: ${formatPercent(summary.inner.percent)}${fmtReset(summary.inner.resetsAt)}`,
-    ].join('\n');
+      `外圈 ${outerSrc}${summary.outer.label}: ${formatPercent(summary.outer.percent)}${fmtReset(summary.outer)}${fmtState(summary.outer)}`,
+      `内圈 ${innerSrc}${innerLabel}: ${formatPercent(summary.inner.percent)}${fmtReset(summary.inner)}${fmtState(summary.inner)}`,
+    ];
+    if (summary.hiddenUrgentMetric) {
+      lines.push(
+        `优先注意 (${summary.hiddenUrgentMetric.sourceLabel}): ${formatPercent(summary.hiddenUrgentMetric.percent)}${fmtReset(summary.hiddenUrgentMetric)}`,
+      );
+    } else if (
+      summary.accountLowestPercent != null &&
+      summary.worstPercent != null &&
+      summary.accountLowestPercent < summary.worstPercent
+    ) {
+      lines.push(
+        `全账号最低 (${summary.accountLowestLabel ?? '其他窗口'}): ${formatPercent(summary.accountLowestPercent)}`,
+      );
+    }
+    if (summary.scopedModelExhausted) {
+      lines.push('提示：部分单独模型已耗尽，通用池仍可使用');
+    }
+    return lines.join('\n');
   }
   if (summary.mode === 'single' && summary.outer) {
-    return [
+    const lines = [
       header,
-      `${summary.outer.sourceLabel}: ${formatPercent(summary.outer.percent)}${fmtReset(summary.outer.resetsAt)}`,
-    ].join('\n');
+      `${summary.outer.sourceLabel}: ${formatPercent(summary.outer.percent)}${fmtReset(summary.outer)}${fmtState(summary.outer)}`,
+    ];
+    if (summary.scopedModelExhausted) {
+      lines.push('提示：部分单独模型已耗尽，通用池仍可使用');
+    }
+    return lines.join('\n');
   }
   if (summary.mode === 'balance' && account.balance_display) {
-    return `${header}\n当前余额: ${account.balance_display}`;
+    return `${header}\n当前余额: ${displayBalance(account.balance_display, privacy)}`;
+  }
+  if (summary.hasPastReset) {
+    return `${header}\n窗口已过重置点，等待刷新确认最新额度`;
   }
   return `${header} · 未连接（点击展开配置）`;
 }
@@ -187,11 +492,17 @@ export function accountMetricLabel(account: AccountState): string {
   return '—';
 }
 
-export function quotaTone(pct: number | null | undefined, status?: QuotaStatus): QuotaTone {
+export function quotaTone(
+  pct: number | null | undefined,
+  status?: QuotaStatus,
+  thresholds: QuotaThresholds = DEFAULT_QUOTA_THRESHOLDS,
+): QuotaTone {
   if (status && status !== 'live' && status !== 'cached') return 'muted';
   if (pct == null || !Number.isFinite(pct)) return 'muted';
-  if (pct <= 10) return 'crit';
-  if (pct <= 30) return 'warn';
+  const crit = Math.max(0, Math.min(100, thresholds.critPct));
+  const warn = Math.max(crit, Math.min(100, thresholds.warnPct));
+  if (pct <= crit) return 'crit';
+  if (pct <= warn) return 'warn';
   return 'ok';
 }
 

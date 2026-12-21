@@ -2,6 +2,29 @@
 
 All notable changes to **QuotaGlass** are documented in this file.
 
+## [0.9.0] - 2026-12-21
+
+### Fixed
+- **Unified quota risk assessment & visual status parity**: introduced `assess_account_risk` so dual rings, collapsed pill, tray icon/tooltip, sorting, and notifications agree on the lowest active window (including 3rd+ windows such as 24h), ignore past-reset cached/live windows (`has_past_reset_window`), and isolate model-only exhaustion (`scoped_model_exhausted`).
+- **Concurrency & race-condition hardening**:
+  - Replaced `Notify`-based refresh coordination with `std::sync::Mutex` + `tokio::sync::watch` (`RefreshCoordinator`) to eliminate lost wakeups and duplicate in-flight requests, waking followers cleanly on abort.
+  - Added monotonic per-account sequence tracking (`last_applied_seq` / `applied_fetch_seq`) and `merge_account_result_with_seq` so older global refreshes and mismatched `config_version` results never overwrite newer manual readings.
+  - Added `LoginOpCoordinator` and uncommitted login flows (`run_isolated_agy_login_uncommitted` / `run_google_oauth_pkce_login_uncommitted`) so cancelled, superseded, or deleted accounts cannot write stale credentials back.
+  - Narrowed `derive_discovery_sources_for_account` so deleting a manually created account does not ignore platform-wide local discovery sources, with UI to inspect and restore ignored sources.
+- **Per-service error isolation & streaming efficiency**:
+  - Added structured `ErrorKind` classification and `compute_health_summary` so a single provider timeout, rate-limit, or auth error reports `degraded_count` instead of marking the entire app offline.
+  - Added an independent 120ms flush timer (`drain_streaming_join_set`) so completed account cards stream progressively without waiting behind slow tasks.
+  - Acquired per-provider `kind` semaphores before the global pool semaphore to prevent cross-provider starvation; cached `slot_conflicts`, 8s TTL environment checks, and tray icon/tooltip rendering (`TrayRenderCache`); isolated 1s countdown updates into `<CountdownText />`.
+- **Multi-account slot, identity & storage stability (Round 1)**:
+  - Unified `MAX_BROWSER_SLOT = 15`, added backend slot allocation & conflict detection (`next_free_browser_slot`, `detect_slot_conflicts`), Grok single-session slot `0` enforcement, validated-only email extraction, JWT `sub` matching, and one-time transactional v0.6 migration.
+  - Added `config_version` optimistic locking, cascading deletes, stale `agy` temp directory cleanup, `idx_history_sampled_at` index, batched deduplicated history writes, unified warning/critical thresholds, `vitest` upgrade (`0 vulnerabilities`), lazy-loaded `SettingsWindow`, and `src-tauri/tauri.nobuild.conf.json` for release builds.
+
+### Added
+- **Smart Account Recommender & Pinning**: ranks accounts for 30 / 60 / 90 minute sessions (separating subscription vs. balance pools and demoting past-reset windows) with `toggle_pin_account` support.
+- **Quota History Sparkline & Conditional Burn-Rate Estimation**: `get_account_history` IPC with honest estimation thresholds (≥6 samples, ≥25m span, segmenting on reset/refill/90m gaps).
+- **One-Click Diagnostic Drawer & Strict Redaction**: actionable troubleshooting guidance with redacted diagnostic export.
+- **Privacy & Desktop Controls**: `privacy_mode` across pill/expanded/tray/notifications/diagnostics, `pause_polling`, tray `rescue_island_window`, history retention (`0 / 7 / 30` days) & `clear_quota_history`, `export_safe_preferences`, `Ctrl+F` search shortcut, and dynamic `User-Agent` from `CARGO_PKG_VERSION`.
+
 ## [0.8.1] - 2026-12-20
 
 ### Fixed

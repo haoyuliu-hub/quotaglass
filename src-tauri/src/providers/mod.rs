@@ -16,7 +16,7 @@ pub fn build_http_client() -> reqwest::Client {
         .timeout(Duration::from_secs(15))
         .connect_timeout(Duration::from_secs(8))
         .gzip(true)
-        .user_agent("QuotaGlass/0.8.1")
+        .user_agent(concat!("QuotaGlass/", env!("CARGO_PKG_VERSION")))
         .build()
         .expect("reqwest rustls client should build")
 }

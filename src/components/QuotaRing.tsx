@@ -1,6 +1,12 @@
 import type { ReactNode } from 'react';
 import type { QuotaStatus } from '../types';
-import { type AccountRingSummary, quotaTone } from '../utils/format';
+import {
+  type AccountRingSummary,
+  DEFAULT_QUOTA_THRESHOLDS,
+  type QuotaThresholds,
+  isAccountCritical,
+  quotaTone,
+} from '../utils/format';
 
 interface QuotaRingProps {
   /** Backwards-compatible single-ring percentage. */
@@ -8,6 +14,8 @@ interface QuotaRingProps {
   status?: QuotaStatus;
   /** Structured dual/single/balance/inactive summary (WatchOS-style concentric rings). */
   summary?: AccountRingSummary;
+  /** Shared user-configured warning/critical thresholds. */
+  thresholds?: QuotaThresholds;
   /** Used for balance-only connected ring tint. */
   accentColor?: string;
   size?: number;
@@ -68,8 +76,13 @@ function getGeometry(size: number, customSw?: number): RingGeometry {
   };
 }
 
-function strokeColorForRing(percent: number, status: QuotaStatus, isShortOuter: boolean): string {
-  const tone = quotaTone(percent, status);
+function strokeColorForRing(
+  percent: number,
+  status: QuotaStatus,
+  isShortOuter: boolean,
+  thresholds: QuotaThresholds,
+): string {
+  const tone = quotaTone(percent, status, thresholds);
   if (tone === 'crit') return 'var(--quota-crit)';
   if (tone === 'warn') return 'var(--quota-warn)';
   if (tone === 'ok') return isShortOuter ? 'var(--quota-short-ok)' : 'var(--quota-ok)';
@@ -84,6 +97,8 @@ function RingCircle({
   percent,
   status,
   isShortOuter,
+  thresholds,
+  expiredCache = false,
   trackOpacity = 1,
 }: {
   cx: number;
@@ -93,6 +108,8 @@ function RingCircle({
   percent: number;
   status: QuotaStatus;
   isShortOuter: boolean;
+  thresholds: QuotaThresholds;
+  expiredCache?: boolean;
   trackOpacity?: number;
 }) {
   const clamped = Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : 0;
@@ -100,7 +117,7 @@ function RingCircle({
   const exhausted = hasValue && clamped <= 0.5;
   const circumference = 2 * Math.PI * r;
   const dashOffset = circumference * (1 - clamped / 100);
-  const stroke = strokeColorForRing(clamped, status, isShortOuter);
+  const stroke = strokeColorForRing(clamped, status, isShortOuter, thresholds);
 
   return (
     <>
@@ -120,11 +137,11 @@ function RingCircle({
           r={r}
           fill="none"
           stroke={stroke}
-          strokeOpacity={status === 'cached' ? 0.58 : 0.94}
+          strokeOpacity={expiredCache ? 0.34 : status === 'cached' ? 0.58 : 0.94}
           strokeWidth={sw}
           strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={dashOffset}
+          strokeDasharray={expiredCache ? '2.5 2.5' : circumference}
+          strokeDashoffset={expiredCache ? 0 : dashOffset}
           style={{
             transitionProperty: 'stroke-dashoffset, stroke, stroke-opacity',
             transitionDuration: '320ms',
@@ -140,6 +157,7 @@ export function QuotaRing({
   percent,
   status,
   summary,
+  thresholds = DEFAULT_QUOTA_THRESHOLDS,
   accentColor,
   size = 28,
   strokeWidth,
@@ -155,21 +173,21 @@ export function QuotaRing({
   const isInactive = summary?.mode === 'inactive';
 
   const singlePct = summary?.mode === 'single' && summary.outer ? summary.outer.percent : percent;
-  const singleStatus = summary?.status ?? status ?? 'live';
+  const singleStatus = summary?.outer?.status ?? summary?.status ?? status ?? 'live';
+  const singleExpired = summary?.mode === 'single' && Boolean(summary.outer?.expiredCache);
   const singleHasValue =
     singlePct != null &&
     Number.isFinite(singlePct) &&
     (singleStatus === 'live' || singleStatus === 'cached');
-  const isCrit =
-    (summary?.worstPercent != null &&
-      summary.worstPercent <= 10 &&
-      (summary.status === 'live' || summary.status === 'cached')) ||
-    (!summary && singleHasValue && (singlePct ?? 100) <= 10);
+  const critLimit = Math.max(0, Math.min(100, thresholds.critPct));
+  const isCrit = summary
+    ? isAccountCritical(summary, thresholds)
+    : singleHasValue && (singlePct ?? 100) <= critLimit;
 
   const ariaLabel =
     label ??
     (isDual && summary?.outer && summary?.inner
-      ? `外圈${summary.outer.label} ${Math.round(summary.outer.percent)}%，内圈${summary.inner.label} ${Math.round(summary.inner.percent)}%`
+      ? `外圈${summary.outer.label} ${Math.round(summary.outer.percent)}%${summary.outer.status === 'cached' ? '（缓存）' : ''}，内圈${summary.inner.label} ${Math.round(summary.inner.percent)}%${summary.inner.status === 'cached' ? '（缓存）' : ''}`
       : isBalance
         ? '已连接余额账户'
         : singleHasValue && singlePct != null
@@ -195,8 +213,10 @@ export function QuotaRing({
             r={geo.outerR}
             sw={geo.outerSw}
             percent={summary.outer.percent}
-            status={summary.status}
+            status={summary.outer.status}
             isShortOuter={true}
+            thresholds={thresholds}
+            expiredCache={summary.outer.expiredCache}
             trackOpacity={1}
           />
           <RingCircle
@@ -205,8 +225,10 @@ export function QuotaRing({
             r={geo.innerR}
             sw={geo.innerSw}
             percent={summary.inner.percent}
-            status={summary.status}
+            status={summary.inner.status}
             isShortOuter={false}
+            thresholds={thresholds}
+            expiredCache={summary.inner.expiredCache}
             trackOpacity={0.68}
           />
         </>
@@ -240,6 +262,8 @@ export function QuotaRing({
           percent={singlePct ?? 0}
           status={singleHasValue ? singleStatus : 'unavailable'}
           isShortOuter={false}
+          thresholds={thresholds}
+          expiredCache={singleExpired}
           trackOpacity={1}
         />
       )}
@@ -277,9 +301,9 @@ export function QuotaRing({
           {children}
         </span>
       )}
-      {showCachedDot && summary?.status === 'cached' && (
+      {showCachedDot && (summary?.hasCachedRing || summary?.status === 'cached') && (
         <span
-          title="显示缓存数据"
+          title={summary?.hasExpiredCache ? '缓存已过重置点，待刷新' : '含缓存数据'}
           style={{
             position: 'absolute',
             right: -0.5,
@@ -287,7 +311,7 @@ export function QuotaRing({
             width: 5.5,
             height: 5.5,
             borderRadius: 999,
-            background: 'var(--quota-warn)',
+            background: summary?.hasExpiredCache ? 'var(--quota-crit)' : 'var(--quota-warn)',
             border: '1.2px solid var(--glass-bg)',
             pointerEvents: 'none',
           }}

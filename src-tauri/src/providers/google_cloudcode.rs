@@ -190,6 +190,7 @@ pub async fn ensure_fresh_google_token(
         expiry_unix: Some(now + expires_in),
         email: claims.email.or_else(|| secret.email.clone()),
         hosted_domain: claims.hosted_domain.or_else(|| secret.hosted_domain.clone()),
+        subject: claims.subject.or_else(|| secret.subject.clone()),
     };
 
     let _ = secrets::save_google_secret(account_id, &updated);
@@ -405,6 +406,8 @@ pub fn parse_retrieve_user_quota(raw: &str, now: i64) -> Result<ServiceQuota> {
         credits: None,
         shared_note: None,
         fetched_at: now,
+        error_kind: None,
+        retry_after_secs: None,
     })
 }
 
@@ -512,6 +515,8 @@ pub fn parse_fetch_available_models(raw: &str, now: i64) -> Result<ServiceQuota>
         credits: None,
         shared_note: None,
         fetched_at: now,
+        error_kind: None,
+        retry_after_secs: None,
     })
 }
 
@@ -691,9 +696,8 @@ async fn fetch_models_endpoint(
 
 /// Interactive Google OAuth 2.0 Authorization Code + PKCE loopback flow.
 /// Opens the user's default browser and waits up to 180s for `127.0.0.1:<port>/oauth2callback`.
-pub async fn run_google_oauth_pkce_login(
+pub async fn run_google_oauth_pkce_login_uncommitted(
     client: &reqwest::Client,
-    account_id: &str,
 ) -> Result<GoogleOAuthSecret> {
     let oauth_cfg = discover_google_oauth_client().ok_or_else(|| {
         anyhow!("请先在设置中填写 Google OAuth Client ID 与 Client Secret（Desktop App 类型）")
@@ -840,7 +844,16 @@ pub async fn run_google_oauth_pkce_login(
         expiry_unix: Some(now_unix() + expires_in),
         email,
         hosted_domain: claims.hosted_domain,
+        subject: claims.subject,
     };
+    Ok(secret)
+}
+
+pub async fn run_google_oauth_pkce_login(
+    client: &reqwest::Client,
+    account_id: &str,
+) -> Result<GoogleOAuthSecret> {
+    let secret = run_google_oauth_pkce_login_uncommitted(client).await?;
     secrets::save_google_secret(account_id, &secret)?;
     Ok(secret)
 }

@@ -36,9 +36,36 @@ export const PROVIDER_CATEGORIES: { id: ProviderCategory; label: string }[] = [
 export type AgyMode = 'auto' | 'o_auth_cloud_code' | 'local_cli';
 export type QuotaStatus = 'live' | 'cached' | 'auth_required' | 'unavailable' | 'error';
 export type QuotaProvenance = 'official_api' | 'browser_bridge' | 'local_cli' | 'none';
+export type ErrorKind =
+  | 'auth_expired'
+  | 'rate_limited'
+  | 'bridge_disconnected'
+  | 'identity_mismatch'
+  | 'schema_changed'
+  | 'timeout'
+  | 'network_offline'
+  | 'config_required'
+  | 'unknown';
 export type ThemeMode = 'system' | 'dark' | 'light';
+
+export interface QuotaHistoryPoint {
+  service_id: string;
+  window_id: string;
+  remaining_percent: number;
+  resets_at: number | null;
+  sampled_at: number;
+}
 export type ExpandTrigger = 'hover' | 'click';
 export type DockEdge = 'left' | 'right' | 'top' | 'bottom';
+
+export const MAX_BROWSER_SLOT = 15;
+
+export interface SlotConflict {
+  kind: AccountKind;
+  slot: number;
+  account_ids: string[];
+  account_labels: string[];
+}
 
 export interface AccountConfig {
   id: string;
@@ -56,6 +83,9 @@ export interface AccountConfig {
   custom_endpoint: string | null;
   custom_json_path: string | null;
   custom_unit: string | null;
+  config_version?: number;
+  discovery_source?: string | null;
+  provider_subject?: string | null;
 }
 
 export interface QuotaWindow {
@@ -98,6 +128,8 @@ export interface ServiceQuota {
   credits: CreditsInfo | null;
   shared_note: string | null;
   fetched_at: number;
+  error_kind?: ErrorKind | null;
+  retry_after_secs?: number | null;
 }
 
 export interface AccountState {
@@ -105,6 +137,10 @@ export interface AccountState {
   connected: boolean;
   last_updated: number | null;
   lowest_remaining: number | null;
+  active_lowest_remaining?: number | null;
+  has_past_reset?: boolean;
+  scoped_model_exhausted?: boolean;
+  last_applied_seq?: number;
   balance_display: string | null;
   services: ServiceQuota[];
   error_message: string | null;
@@ -128,6 +164,11 @@ export interface AppSettings {
   notify_reset: boolean;
   agy_path: string | null;
   google_use_sandbox_fallback: boolean;
+  privacy_mode?: boolean;
+  pause_polling?: boolean;
+  tray_only_mode?: boolean;
+  history_retention_days?: number;
+  pinned_account_ids?: string[];
 }
 
 export interface DiscoveredItem {
@@ -159,6 +200,9 @@ export interface DashboardState {
   google_oauth_client_configured: boolean;
   agy_cli_detected: boolean;
   active_agy_email: string | null;
+  slot_conflicts?: SlotConflict[];
+  degraded_count?: number;
+  ignored_discovery_sources?: string[];
 }
 
 export const PROVIDER_META: Record<

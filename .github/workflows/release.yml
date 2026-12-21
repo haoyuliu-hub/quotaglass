@@ -29,16 +29,19 @@ jobs:
       - run: npm run build
       - run: npm test
 
-      - name: Run Rust unit tests
+      - name: Run Rust tests and check all binaries
         working-directory: src-tauri
         env:
           CARGO_TARGET_DIR: D:\quotaglass-target
-        run: cargo test --lib
+        run: |
+          cargo test --locked --lib
+          cargo test --locked --bin ai-quota-island-bridge-host
+          cargo check --locked --bins
 
-      - name: Build Tauri NSIS & MSI installers
+      - name: Build Tauri NSIS & MSI installers (reusing built frontend dist)
         env:
           CARGO_TARGET_DIR: D:\quotaglass-target
-        run: npx tauri build --bundles nsis,msi
+        run: npx tauri build --bundles nsis,msi -c src-tauri/tauri.nobuild.conf.json
 
       - name: Collect release artifacts & SHA256SUMS
         shell: pwsh

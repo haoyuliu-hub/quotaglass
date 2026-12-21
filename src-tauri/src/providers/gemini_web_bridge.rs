@@ -1,6 +1,7 @@
 // MIT-adapted from JoshuaWang2211/ai-quota-deck (src-tauri/src/gemini.rs),
 // extended to isolate multi-account Google Web slots (/u/0, /u/1, /u/2, ...).
 
+pub use crate::models::MAX_BROWSER_SLOT;
 use crate::models::{now_unix, QuotaProvenance, QuotaStatus, QuotaWindow, ServiceQuota};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -115,28 +116,32 @@ pub fn read_gemini_web_slot_with_email(slot: u8) -> (ServiceQuota, Option<String
         }
     };
 
-    let email = serde_json::from_str::<BridgeSnapshotFile>(&raw)
-        .ok()
-        .and_then(|s| s.payload.email)
-        .map(|s| s.trim().to_string())
-        .filter(|s| s.contains('@') && !s.is_empty());
-
-    let sq = parse_bridge_cache(&raw, slot, now).unwrap_or_else(|| {
-        ServiceQuota::unavailable(
-            "gemini_web",
-            "Gemini 网页端",
-            format!("暂不可获取：/u/{slot} 的 Browser Bridge 缓存已过期或格式无效"),
-            now,
-        )
-    });
-    (sq, email)
+    match parse_bridge_cache_with_email(&raw, slot, now) {
+        Some((sq, email)) => (sq, email),
+        None => (
+            ServiceQuota::unavailable(
+                "gemini_web",
+                "Gemini 网页端",
+                format!("暂不可获取：/u/{slot} 的 Browser Bridge 缓存已过期或格式无效"),
+                now,
+            ),
+            None,
+        ),
+    }
 }
 
 pub fn read_gemini_web_slot(slot: u8) -> ServiceQuota {
     read_gemini_web_slot_with_email(slot).0
 }
 
-pub fn parse_bridge_cache(raw: &str, expected_slot: u8, now: i64) -> Option<ServiceQuota> {
+pub fn parse_bridge_cache_with_email(
+    raw: &str,
+    expected_slot: u8,
+    now: i64,
+) -> Option<(ServiceQuota, Option<String>)> {
+    if expected_slot > MAX_BROWSER_SLOT {
+        return None;
+    }
     let snap: BridgeSnapshotFile = serde_json::from_str(raw).ok()?;
     if snap.version != 1 || snap.provider != "gemini" {
         return None;
@@ -190,6 +195,13 @@ pub fn parse_bridge_cache(raw: &str, expected_slot: u8, now: i64) -> Option<Serv
         return None;
     }
 
+    // Only extract email AFTER all structural, slot, freshness, and window checks pass.
+    let email = snap
+        .payload
+        .email
+        .map(|s| s.trim().to_string())
+        .filter(|s| s.contains('@') && !s.is_empty());
+
     let is_fresh = age <= FRESH_MAX_AGE_SECS;
     let tier_note = match snap.payload.tier {
         Some(1) => "Free",
@@ -198,7 +210,7 @@ pub fn parse_bridge_cache(raw: &str, expected_slot: u8, now: i64) -> Option<Serv
         _ => "网页端",
     };
 
-    Some(ServiceQuota {
+    let sq = ServiceQuota {
         service_id: "gemini_web".into(),
         display_name: "Gemini 网页端".into(),
         status: if is_fresh {
@@ -220,7 +232,14 @@ pub fn parse_bridge_cache(raw: &str, expected_slot: u8, now: i64) -> Option<Serv
         credits: None,
         shared_note: None,
         fetched_at: snap.observed_at,
-    })
+        error_kind: None,
+        retry_after_secs: None,
+    };
+    Some((sq, email))
+}
+
+pub fn parse_bridge_cache(raw: &str, expected_slot: u8, now: i64) -> Option<ServiceQuota> {
+    parse_bridge_cache_with_email(raw, expected_slot, now).map(|(sq, _)| sq)
 }
 
 #[cfg(windows)]
@@ -347,5 +366,41 @@ mod tests {
         // Older than 5m is marked Cached, not Live.
         let stale = parse_bridge_cache(raw, 1, 1600).unwrap();
         assert_eq!(stale.status, QuotaStatus::Cached);
+    }
+
+    #[test]
+    fn never_returns_email_from_invalid_wrong_slot_or_expired_snapshot() {
+        let with_email = r#"{
+            "version": 1,
+            "provider": "gemini",
+            "observed_at": 1000,
+            "payload": {
+                "account_id": "2",
+                "tier": 2,
+                "ratio5h": 0.5,
+                "resetTime5h": 5000,
+                "ratio7d": 0.6,
+                "resetTime7d": 90000,
+                "email": "alice@example.com"
+            }
+        }"#;
+        let (sq, email) = parse_bridge_cache_with_email(with_email, 2, 1100).unwrap();
+        assert_eq!(sq.status, QuotaStatus::Live);
+        assert_eq!(email.as_deref(), Some("alice@example.com"));
+
+        // Wrong slot must return None (no email leak)
+        assert!(parse_bridge_cache_with_email(with_email, 0, 1100).is_none());
+        // Slot out of unified MAX_BROWSER_SLOT range must return None
+        assert!(parse_bridge_cache_with_email(with_email, MAX_BROWSER_SLOT + 1, 1100).is_none());
+        // Expired (> 7 days) must return None (no email leak)
+        assert!(parse_bridge_cache_with_email(with_email, 2, 1000 + CACHE_MAX_AGE_SECS + 1).is_none());
+        // All windows past reset must return None
+        assert!(parse_bridge_cache_with_email(with_email, 2, 100_000).is_none());
+        // Wrong provider must return None
+        let wrong_provider = with_email.replace("\"gemini\"", "\"grok\"");
+        assert!(parse_bridge_cache_with_email(&wrong_provider, 2, 1100).is_none());
+        // Wrong version must return None
+        let wrong_ver = with_email.replace("\"version\": 1", "\"version\": 9");
+        assert!(parse_bridge_cache_with_email(&wrong_ver, 2, 1100).is_none());
     }
 }

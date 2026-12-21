@@ -57,7 +57,7 @@
 | **OpenAI** | ChatGPT Plus / Pro / Team / Business & Codex | **单一统一额度池**（2026-12 合并后 ChatGPT 高级推理 / Work 与 Codex 共享 5h / 7d 额度，基础 Instant 对话不计入）。已移除过时的网页端独立聊天计数卡片。 | `GET chatgpt.com/backend-api/wham/usage` + OAuth 刷新 |
 | **Google** | **Antigravity**（IDE & `agy` CLI）+ **Gemini App / 网页端** | **Antigravity**（IDE 与 `agy` CLI 共享开发池）与 **Gemini App / 网页端**（`/u/0`、`/u/1`...）为**两个完全独立的池**。个人消费级旧版 *Gemini CLI* 已于 2026 年中下线，默认关闭（企业版 / Workspace 可按账号手动开启）。 | Cloud Code OAuth / 官方 `agy usage --json` + Browser Bridge（`jSf9Qc`） |
 | **Claude** | Claude Pro / Max & Claude Code | 统一 5h 会话、7d 周窗口及分模型桶（如 Opus）。 | `GET api.anthropic.com/api/oauth/usage`（`~/.claude/.credentials.json`） |
-| **Grok** | SuperGrok / Grok Build / Grok Bot | 统一周度池，支持直连计费、`grok usage --json` CLI 与 Browser Bridge（`grok.com`）。 | `GET cli-chat-proxy.grok.com/v1/billing?format=credits` + `grok` CLI + Bridge |
+| **Grok** | SuperGrok / Grok Build / Grok Bot | 统一周度池，支持直连计费、`grok usage --json` CLI 与单会话 Browser Bridge（`grok.com`，槽位 0）。 | `GET cli-chat-proxy.grok.com/v1/billing?format=credits` + `grok` CLI + Bridge |
 | **Meta Muse Code** | Muse Code 订阅（5h / 周度） | 官方 `muse usage --json` CLI 或 `dca:` 设备码 Token 接口。 | `muse usage --json` / `POST api.meta.ai/muse-code/key` |
 | **Cue / Manus** | 可用积分与每日刷新进度 | 总积分、月度/周期积分及每日刷新窗口。 | `POST api.manus.im/user.v1.UserService/GetAvailableCredits` |
 | **xAI API Console** | API 预付余额（`USD`） | 独立于 SuperGrok / Grok Build，正确解析负数美分账本。 | `GET management-api.x.ai/v1/billing/teams/{id}/prepaid/balance` |

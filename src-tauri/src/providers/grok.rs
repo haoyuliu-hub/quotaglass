@@ -163,6 +163,8 @@ pub fn parse_grok_cli_usage_json(raw: &str, now: i64) -> Result<ServiceQuota> {
         credits: None,
         shared_note: Some("SuperGrok、Grok Build CLI 与 Grok Bot 共享统一周期额度池。".into()),
         fetched_at: now,
+        error_kind: None,
+        retry_after_secs: None,
     })
 }
 
@@ -235,6 +237,8 @@ pub fn parse_grok_billing(raw: &str, now: i64) -> Result<ServiceQuota> {
         credits: None,
         shared_note: Some("SuperGrok、Grok Build 与 Grok Bot 共享统一周度池；xAI API 账单请在添加账号中选择 xAI API。".into()),
         fetched_at: now,
+        error_kind: None,
+        retry_after_secs: None,
     })
 }
 
@@ -299,6 +303,8 @@ pub fn parse_grok_bridge_cache(raw: &str, expected_slot: u8, now: i64) -> Option
         credits: None,
         shared_note: None,
         fetched_at: snap.observed_at,
+        error_kind: None,
+        retry_after_secs: None,
     })
 }
 
@@ -306,8 +312,15 @@ pub async fn fetch_grok_account(
     client: &reqwest::Client,
     account: &AccountConfig,
 ) -> (Vec<ServiceQuota>, Option<String>, Option<String>, bool, Option<String>) {
+    fetch_grok_account_with_options(client, account, true).await
+}
+
+pub async fn fetch_grok_account_with_options(
+    client: &reqwest::Client,
+    account: &AccountConfig,
+    allow_local_cli: bool,
+) -> (Vec<ServiceQuota>, Option<String>, Option<String>, bool, Option<String>) {
     let now = now_unix();
-    let slot = account.google_browser_slot.unwrap_or(0);
 
     // 1. Prefer direct Grok Build billing API when token is stored in Windows Credential Manager.
     if let Ok(Some(token)) = secrets::load_api_key_secret("grok", &account.id) {
@@ -343,28 +356,38 @@ pub async fn fetch_grok_account(
         }
     }
 
-    // 2. Fallback to local Grok Build CLI (`grok usage --json`) when installed.
-    if let Some(bin) = locate_grok_binary() {
-        if let Some(sq) = fetch_via_grok_cli(&bin, now).await {
-            return (vec![sq], Some("Grok Build CLI".into()), None, true, None);
-        }
-    }
-
-    // 3. Fallback to optional Browser Bridge (`grok_u{slot}.json`).
-    let bridge_path = grok_slot_cache_path(slot);
-    if bridge_path.exists() {
-        if let Ok(raw) = std::fs::read_to_string(&bridge_path) {
-            if let Some(sq) = parse_grok_bridge_cache(&raw, slot, now) {
-                return (vec![sq], Some("SuperGrok Web".into()), None, true, None);
+    // 2. Fallback to local Grok Build CLI (`grok usage --json`) only for the designated primary account.
+    if allow_local_cli {
+        if let Some(bin) = locate_grok_binary() {
+            if let Some(sq) = fetch_via_grok_cli(&bin, now).await {
+                return (vec![sq], Some("Grok Build CLI".into()), None, true, None);
             }
         }
     }
+
+    // 3. Fallback to Browser Bridge strictly for the single session bound to slot 0.
+    if account.google_browser_slot == Some(0) {
+        let bridge_path = grok_slot_cache_path(0);
+        if bridge_path.exists() {
+            if let Ok(raw) = std::fs::read_to_string(&bridge_path) {
+                if let Some(sq) = parse_grok_bridge_cache(&raw, 0, now) {
+                    return (vec![sq], Some("SuperGrok Web".into()), None, true, None);
+                }
+            }
+        }
+    }
+
+    let reason = if account.google_browser_slot == Some(0) {
+        "未连接凭证：请在设置中导入 ~/.grok/auth.json、粘贴 Token 或启用 Browser Bridge 并打开 grok.com"
+    } else {
+        "Grok 网页桥接仅支持单个浏览器会话（槽位 0）；此账号请配置独立 Token 或 ~/.grok/auth.json"
+    };
 
     (
         vec![ServiceQuota::auth_required(
             "grok_quota",
             "Grok / Build / Bot",
-            "未连接凭证：请在设置中导入 ~/.grok/auth.json、粘贴 Token 或启用 Browser Bridge 并打开 grok.com",
+            reason,
             now,
         )],
         None,
